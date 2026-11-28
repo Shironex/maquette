@@ -38,18 +38,12 @@ import { labRefs } from './lab-fixtures';
 import { PROVIDER_REF_FILES, refImages, suggestedRefs } from './provider-refs';
 import { seedProviders } from './seed-providers';
 import { scanDownloads } from './scan-downloads';
+import { WAITING_FOR_AGENT, cancelMessage, itemStudio } from './studio-sends';
 
 export { PROVIDER_REF_FILES };
 
 /** The states a send is still open in. */
-const OPEN: readonly string[] = [
-  'approval',
-  'queued',
-  'running',
-  'waiting',
-  'waiting-for-agent',
-  'inbox',
-];
+const OPEN = ['approval', 'queued', 'running', 'waiting', 'waiting-for-agent', 'inbox'];
 
 /** What names one job. */
 type JobRef = Pick<ProviderJob, 'project' | 'id'>;
@@ -61,7 +55,6 @@ export function createFakeProviders({
   agentsBatch = false,
   handoff = null,
   inbox = null,
-  studio = null,
   projectDir,
   project,
   saveProject,
@@ -79,8 +72,6 @@ export function createFakeProviders({
   handoff?: string | null;
   /** `redo`: the sends behind two inbox models. */
   inbox?: string | null;
-  /** `states`: a Tripo Studio send in every state. */
-  studio?: string | null;
   projectDir: (id: string) => string;
   project: (id: string) => ProjectManifest;
   saveProject: (next: ProjectManifest) => ProjectManifest;
@@ -113,7 +104,6 @@ export function createFakeProviders({
       agentsBatch,
       handoff,
       inbox,
-      studio,
       handoffDir,
       project,
       saveProject,
@@ -207,18 +197,11 @@ export function createFakeProviders({
       touch(job, 'queued');
       return job;
     }
-    if (job.provider === 'tripo-studio') {
-      // No agent is listening in mock mode: the send waits until one claims it.
-      job.state = 'waiting-for-agent';
-      job.message = 'Waiting for an agent';
-      job.cancel = 'free';
-      put(job);
-      touch(job, 'queued');
-      return job;
-    }
+    // No agent listens in mock mode: a Studio send waits until one claims it.
+    if (job.provider === 'tripo-studio') Object.assign(job, WAITING_FOR_AGENT);
     put(job);
     touch(job, 'queued');
-    setTimeout(() => run(job), 600);
+    if (job.provider !== 'tripo-studio') setTimeout(() => run(job), 600);
     return job;
   };
 
@@ -287,12 +270,7 @@ export function createFakeProviders({
                 ? (item.tripo ??
                   (item.variant === 'character' ? req.tripoCharacter : req.tripoProp))
                 : null,
-            tripoStudio:
-              req.provider === 'tripo-studio'
-                ? (item.tripoStudio ??
-                  (item.variant === 'character' ? req.tripoStudioCharacter : req.tripoStudioProp) ??
-                  null)
-                : null,
+            tripoStudio: itemStudio(req, item),
             meshy:
               service === 'meshy'
                 ? (item.meshy ??
@@ -348,14 +326,7 @@ export function createFakeProviders({
             : 'This job is already over.'
         );
       }
-      const message =
-        job.cancel === 'agent'
-          ? 'Cancelled. The agent stops its Tripo task on its next report.'
-          : job.cancel === 'stop-waiting'
-            ? 'Stopped waiting for this model.'
-            : job.cancel === 'provider'
-              ? 'Cancelled before Meshy started it. Meshy refunds the credits.'
-              : 'Cancelled. Nothing was spent.';
+      const message = cancelMessage(job.cancel);
       const next = put({
         ...job,
         state: 'cancelled',

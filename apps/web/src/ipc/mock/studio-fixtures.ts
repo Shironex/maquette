@@ -1,5 +1,5 @@
 /**
- * `?studio=states`: a Tripo Studio send in every state an agent leaves it
+ * `?inbox=studio`: a Tripo Studio send in every state an agent leaves it
  * in, one per asset, for the Board cards, the Sends sheet and the status
  * bar: waiting for an agent, running at each phase (upload, generate,
  * rig, animate), failed with the agent's reason, cancelled, and in the

@@ -44,10 +44,8 @@ interface SeedContext {
   agentsActive: boolean;
   agentsBatch: boolean;
   handoff: string | null;
-  /** `redo`: the sends behind two inbox models, for Redo. */
+  /** `redo`: the sends behind two inbox models, for Redo. `studio`: a Tripo Studio send in every state. */
   inbox?: string | null;
-  /** `states`: a Tripo Studio send in every state (see `studio-fixtures.ts`). */
-  studio?: string | null;
   handoffDir: (job: Pick<ProviderJob, 'project' | 'id'>) => string;
   project: (id: string) => ProjectManifest;
   saveProject: (next: ProjectManifest) => ProjectManifest;
@@ -62,7 +60,6 @@ export function seedProviders({
   agentsBatch,
   handoff,
   inbox = null,
-  studio = null,
   handoffDir,
   project,
   saveProject,
@@ -173,7 +170,7 @@ export function seedProviders({
       );
   }
   if (inbox === 'redo') jobs.push(...redoJobs(base, config, now));
-  if (studio === 'states') jobs.push(...studioJobs(base, config, now));
+  if (inbox === 'studio') jobs.push(...studioJobs(base, config, now));
   if (handoff === 'batch') {
     const written = now - 52 * 60_000;
     VEIL_GATE_OBJECTS.forEach((o, i) => {
@@ -211,7 +208,7 @@ export function seedProviders({
     'veil-gate': ['tripo', 'running'],
     'guardian-statues': ['tripo', 'queued'],
     'rune-obelisk': ['tripo', agentsActive ? 'queued' : 'failed'],
-    ...(studio === 'states'
+    ...(inbox === 'studio'
       ? Object.fromEntries(
           Object.entries(STUDIO_ASSET_STATUS).map(([id, state]) => [id, ['tripo', state]])
         )

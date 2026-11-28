@@ -6,10 +6,10 @@
  * running at each phase, failed with the agent's reason, cancelled), the
  * Credits sheet's subscription lines, Settings > 3D providers with the
  * Studio note, and the tooltips on the new controls. The fixture is
- * ?studio=states, an agent that never moves on its own.
+ * ?inbox=studio, an agent that never moves on its own.
  */
 
-const FIXTURE = '&scenario=configured&agents=active&studio=states';
+const FIXTURE = '&scenario=configured&agents=active&inbox=studio';
 
 async function chooseStudio(sheet) {
   await sheet
@@ -132,7 +132,7 @@ async function stateShots({ open, shot, hoverTip }) {
 
 /** With the MCP server off the hint says no agent can pick a send up. */
 async function offShots({ open, shot }) {
-  const board = await open('&scenario=configured&studio=states', '#/board');
+  const board = await open('&scenario=configured&inbox=studio', '#/board');
   await board.getByRole('button', { name: /^Sends\s*\d+/ }).click();
   await board
     .getByRole('region', { name: 'Sends' })

@@ -207,7 +207,6 @@ const handle = createBackend({
   handoff: params.get('handoff'),
   style: params.get('style'),
   inbox: params.get('inbox'),
-  studio: params.get('studio'),
   arrival: params.get('arrival'),
   built: params.get('built'),
   motion,
