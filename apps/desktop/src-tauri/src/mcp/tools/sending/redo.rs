@@ -31,8 +31,9 @@ pub(crate) struct RedoArgs {
     /// The inbox item id (its file name), as list_inbox returns it. It must have come
     /// from a send (list_inbox shows sentFor).
     pub(crate) id: String,
-    /// Another provider for the redo. By default the one it was sent to; "tripo" or
-    /// "meshy" spend credits and wait for approval, "by-hand" writes a new handoff folder.
+    /// Another provider for the redo. By default the one it was sent to; "tripo",
+    /// "meshy" or "tripo-studio" spend credits and wait for approval, "by-hand" writes a
+    /// new handoff folder.
     pub(crate) provider: Option<ProviderArg>,
     /// "prop" or "character". By default as it was sent.
     pub(crate) variant: Option<VariantArg>,
@@ -101,7 +102,22 @@ fn provider_of(arg: ProviderArg, earlier: &ProviderJob) -> (Provider, ProviderId
         ProviderArg::Tripo => (Provider::Tripo, ProviderId::Tripo),
         ProviderArg::Meshy => (Provider::Meshy, ProviderId::Meshy),
         ProviderArg::ByHand => (Provider::ByHand, earlier.service),
+        ProviderArg::TripoStudio => (Provider::TripoStudio, ProviderId::Tripo),
     }
+}
+
+/// A Tripo Studio redo keeps the Studio settings it was sent with while
+/// nothing changes them; otherwise they follow the (overridden) preset.
+fn kept_studio(
+    earlier: &ProviderJob,
+    provider: Provider,
+    variant: PresetVariant,
+    overrides: Option<&serde_json::Map<String, Value>>,
+) -> Option<maquette_core::providers::TripoStudioSettings> {
+    let unchanged = provider == Provider::TripoStudio
+        && earlier.variant == variant
+        && overrides.is_none_or(serde_json::Map::is_empty);
+    earlier.tripo_studio.clone().filter(|_| unchanged)
 }
 
 type Settings = (
@@ -204,7 +220,7 @@ fn redo_request(host: &dyn Host, args: &RedoArgs) -> Result<(SendRequest, String
                 variant,
                 studio_choice(provider, service, args.mesh, args.rig)?,
             ),
-            tripo_studio: None,
+            tripo_studio: kept_studio(&earlier, provider, variant, args.overrides.as_ref()),
         },
         earlier.id,
     ))
@@ -251,7 +267,7 @@ fn redo_batch(host: &dyn Host, args: &RedoManyArgs) -> Result<BatchRequest, Tool
             prompt: job.prompt.clone().filter(|_| service == ProviderId::Meshy),
             redo_of: Some(job.id.clone()),
             studio: studio_for(job, provider, service, job.variant, asked),
-            tripo_studio: None,
+            tripo_studio: kept_studio(job, provider, job.variant, args.overrides.as_ref()),
         });
     }
     Ok(BatchRequest {

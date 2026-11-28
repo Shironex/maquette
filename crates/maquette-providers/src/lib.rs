@@ -43,7 +43,7 @@ pub use jobs::{
     BakeBack, BakeState, BatchFailure, BatchItem, BatchRequest, BatchSent, CancelMode, Endpoints,
     InboxLink, JobKey, JobPhase, JobState, MAX_BATCH, Options, Provider, ProviderEvent,
     ProviderJob, ProviderJobs, RetextureJob, RetextureRequest, STALE_CLAIM_MS, SendRequest,
-    SplitJob, SplitRequest, SplitSource, StudioError,
+    SplitJob, SplitRequest, SplitSource, StudioError, StudioReport,
 };
 pub use ledger::{Ledger, ServiceTotals, Spend, SpendOutcome, SpendSource};
 pub use maquette_model::settings::{catalog, presets};

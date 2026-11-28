@@ -36,6 +36,9 @@ in the app: agents may propose a tour, never apply one.
   again. Once `stopPolling` is true, tell the person where to approve and stop; nothing is lost.
 - A by hand send answers `waiting for model` and lists `next`; a second by hand send of the same
   asset is refused while one waits (`by-hand-already-waiting`).
+- With the Tripo Studio MCP connected, `provider: "tripo-studio"` makes the model on the person's
+  Tripo Studio subscription without their hands: it waits for approval, then for you. Run those
+  sends with `maquette-tripo-studio-round`, not this skill.
 - `cancel_provider_jobs` withdraws your own send while it waits for approval (cancelled, not
   denied). No tool approves anything. `retry_provider_jobs` sends a failed or cancelled send
   again; ask the person first when they denied it. Once answered, `get_provider_job` carries

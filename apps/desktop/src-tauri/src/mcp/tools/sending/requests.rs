@@ -3,7 +3,7 @@
 use crate::mcp::tools::ToolError;
 use maquette_core::providers::{
     BatchItem, BatchRequest, MeshyPreset, PresetVariant, Provider, ProviderId, SendRequest,
-    StudioChoice, StudioMesh, StudioRig, TripoPreset,
+    StudioChoice, StudioMesh, StudioRig, TripoPreset, TripoStudioSettings,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -70,6 +70,49 @@ pub(super) fn studio_choice(
     }))
 }
 
+/// Where a provider argument sends: the provider, and for By hand whose
+/// site (`service`), Tripo unless Meshy.
+fn provider_of(provider: ProviderArg, service: Option<ServiceArg>) -> (Provider, ProviderId) {
+    match provider {
+        ProviderArg::Tripo => (Provider::Tripo, ProviderId::Tripo),
+        ProviderArg::Meshy => (Provider::Meshy, ProviderId::Meshy),
+        ProviderArg::TripoStudio => (Provider::TripoStudio, ProviderId::Tripo),
+        ProviderArg::ByHand => (
+            Provider::ByHand,
+            match service {
+                Some(ServiceArg::Meshy) => ProviderId::Meshy,
+                _ => ProviderId::Tripo,
+            },
+        ),
+    }
+}
+
+/// The Tripo Studio settings of a send: what `preset` says in Studio terms
+/// with `overrides` laid over it. `None` for any other provider, which
+/// refuses the overrides.
+pub(super) fn studio_settings(
+    provider: Provider,
+    preset: Option<&TripoPreset>,
+    variant: PresetVariant,
+    overrides: &[Option<&serde_json::Map<String, Value>>],
+) -> Result<Option<TripoStudioSettings>, String> {
+    let given = overrides.iter().flatten().any(|o| !o.is_empty());
+    let Some(preset) = preset.filter(|_| provider == Provider::TripoStudio) else {
+        if given {
+            return Err(
+                "studioSettings are Tripo Studio settings: they only go with provider \"tripo-studio\"."
+                    .to_string(),
+            );
+        }
+        return Ok(None);
+    };
+    let mut settings = TripoStudioSettings::from_preset(preset, variant);
+    for layer in overrides {
+        settings = with_overrides(&settings, *layer)?;
+    }
+    Ok(Some(settings))
+}
+
 /// Builds the send an agent asked for, filling in what it left out.
 pub(super) fn send_request(host: &dyn Host, args: &SendTo3dArgs) -> Result<SendRequest, ToolError> {
     let (_, config) = workspace(host)?;
@@ -93,17 +136,7 @@ pub(super) fn send_request(host: &dyn Host, args: &SendTo3dArgs) -> Result<SendR
         )
         .into());
     }
-    let (provider, service) = match args.provider {
-        ProviderArg::Tripo => (Provider::Tripo, ProviderId::Tripo),
-        ProviderArg::Meshy => (Provider::Meshy, ProviderId::Meshy),
-        ProviderArg::ByHand => (
-            Provider::ByHand,
-            match args.service {
-                Some(ServiceArg::Meshy) => ProviderId::Meshy,
-                _ => ProviderId::Tripo,
-            },
-        ),
-    };
+    let (provider, service) = provider_of(args.provider, args.service);
     let overrides = args.overrides.as_ref();
     let (tripo, meshy): (Option<TripoPreset>, Option<MeshyPreset>) = match service {
         ProviderId::Tripo => (
@@ -122,12 +155,17 @@ pub(super) fn send_request(host: &dyn Host, args: &SendTo3dArgs) -> Result<SendR
         service,
         variant,
         images,
-        tripo,
-        meshy,
         prompt: args.prompt.clone(),
         redo_of: None,
         studio: studio_choice(provider, service, args.mesh, args.rig)?,
-        tripo_studio: None,
+        tripo_studio: studio_settings(
+            provider,
+            tripo.as_ref(),
+            variant,
+            &[args.studio_settings.as_ref()],
+        )?,
+        tripo,
+        meshy,
     })
 }
 
@@ -149,22 +187,21 @@ pub(super) fn batch_request(
     let (_, config) = workspace(host)?;
     let ids: Vec<String> = args.items.iter().map(|i| i.asset.clone()).collect();
     let options = providers::batch_options(host.session(), host.studio(), &args.project, &ids)?;
-    let (provider, service) = match args.provider {
-        ProviderArg::Tripo => (Provider::Tripo, ProviderId::Tripo),
-        ProviderArg::Meshy => (Provider::Meshy, ProviderId::Meshy),
-        ProviderArg::ByHand => (
-            Provider::ByHand,
-            match args.service {
-                Some(ServiceArg::Meshy) => ProviderId::Meshy,
-                _ => ProviderId::Tripo,
-            },
-        ),
-    };
+    let (provider, service) = provider_of(args.provider, args.service);
     let overrides = args.overrides.as_ref();
     let p = &config.providers;
     let tripo = service == ProviderId::Tripo;
     let tripo_for = |variant| with_overrides(p.tripo(variant), overrides);
     let meshy_for = |variant| with_overrides(p.meshy(variant), overrides);
+    let studio_for = |variant| -> Result<Option<TripoStudioSettings>, String> {
+        let preset = tripo.then(|| tripo_for(variant)).transpose()?;
+        studio_settings(
+            provider,
+            preset.as_ref(),
+            variant,
+            &[args.studio_settings.as_ref()],
+        )
+    };
     let mut items = Vec::new();
     for arg in &args.items {
         let Some(found) = options.items.iter().find(|o| o.asset.id == arg.asset) else {
@@ -187,6 +224,24 @@ pub(super) fn batch_request(
         let own = arg.overrides.as_ref().filter(|o| !o.is_empty());
         let name = &found.asset.name;
         let tag = |err: String| format!("{name}: {err}");
+        // Only an item with overrides or Studio settings of its own carries
+        // its own; the others take the batch's per variant.
+        let own_settings = arg.studio_settings.as_ref().filter(|o| !o.is_empty());
+        let own_studio = match (own, own_settings) {
+            (None, None) => Ok(None),
+            _ => tripo_for(variant).and_then(|preset| {
+                let preset = match own {
+                    Some(o) => with_overrides(&preset, Some(o))?,
+                    None => preset,
+                };
+                studio_settings(
+                    provider,
+                    Some(&preset),
+                    variant,
+                    &[args.studio_settings.as_ref(), own_settings],
+                )
+            }),
+        };
         items.push(BatchItem {
             asset: found.asset.id.clone(),
             variant,
@@ -204,7 +259,7 @@ pub(super) fn batch_request(
             prompt: arg.prompt.clone(),
             redo_of: None,
             studio: studio_choice(provider, service, arg.mesh, arg.rig).map_err(tag)?,
-            tripo_studio: None,
+            tripo_studio: own_studio.map_err(tag)?,
         });
     }
     Ok(BatchRequest {
@@ -223,7 +278,7 @@ pub(super) fn batch_request(
             .then(|| meshy_for(PresetVariant::Character))
             .transpose()?,
         studio: studio_choice(provider, service, args.mesh, args.rig)?,
-        tripo_studio_prop: None,
-        tripo_studio_character: None,
+        tripo_studio_prop: studio_for(PresetVariant::Prop)?,
+        tripo_studio_character: studio_for(PresetVariant::Character)?,
     })
 }
