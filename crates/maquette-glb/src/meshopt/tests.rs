@@ -2,6 +2,7 @@
 //! `vectors.rs`) decode to the inputs they were made from, the filters
 //! match the reference decoder, and nothing malformed panics.
 
+mod encoder_tests;
 mod glb_tests;
 mod hostile_tests;
 
