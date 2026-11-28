@@ -265,7 +265,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Deliver the model of a Tripo Studio send you claimed: path is the absolute path of the .glb you downloaded from tripo_get_model_asset's model_url (a local file, never a URL). Maquette checks it is a GLB, unpacks meshopt compression so its checks can read the mesh, copies it into the inbox as the asset's next version (a character is marked as one), settles the credits in the ledger and ends your claim; the downloaded file stays where it is. Needs the model step to have succeeded, and the rig too when the send asks for one; clips that did not retarget are named in the message. Answers the send with inboxFile and unpacked. Then the person (or get_inbox_checks and accept_inbox_model) takes it from the inbox."
+        description = "Deliver the model of a Tripo Studio send you claimed: path is the absolute path of the .glb you downloaded from tripo_get_model_asset's model_url (a local file, never a URL, a link or a file inside the workspace's own folders; download it to another folder such as Downloads). Maquette checks it is a GLB, unpacks meshopt compression so its checks can read the mesh, copies it into the inbox as the asset's next version (a character is marked as one), settles the credits in the ledger and ends your claim; the downloaded file stays where it is. Needs the model step to have succeeded, and the rig too when the send asks for one; clips that did not retarget are named in the message. Answers the send with inboxFile and unpacked. Then the person (or get_inbox_checks and accept_inbox_model) takes it from the inbox."
     )]
     async fn deliver_studio_model(&self, Parameters(args): Parameters<DeliverStudioArgs>) -> Out {
         let found = self

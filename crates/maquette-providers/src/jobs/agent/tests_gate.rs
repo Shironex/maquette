@@ -240,3 +240,72 @@ fn a_long_failure_reason_is_cut() {
         message.len()
     );
 }
+
+/// A claimed send whose model task finished, ready to take a delivery.
+fn ready(world: &World) -> (String, String) {
+    let (id, claim) = claimed(world);
+    world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &model_done())
+        .expect("model done");
+    (id, claim)
+}
+
+#[test]
+fn a_delivery_from_the_workspaces_own_folders_is_refused() {
+    let world = World::new();
+    let (id, claim) = ready(&world);
+    let glb = maquette_glb::fixture::clean_prop();
+    let layout = &world.config.layout;
+    for folder in [
+        layout.inbox.as_str(),
+        layout.projects.as_str(),
+        layout.cache.as_str(),
+        "trash",
+    ] {
+        let dir = world.root.join(folder).join("nested");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("model.glb");
+        std::fs::write(&file, &glb).expect("glb");
+        let message = world
+            .jobs
+            .deliver_studio(PROJECT, &id, &claim, &file, None)
+            .expect_err(folder)
+            .to_string();
+        assert!(message.contains("own folders"), "{folder}: {message}");
+    }
+    // A file beside them is fine.
+    let file = world.glb("download.glb", &glb);
+    world
+        .jobs
+        .deliver_studio(PROJECT, &id, &claim, &file, None)
+        .expect("delivers");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_delivery_that_is_a_link_is_refused() {
+    let world = World::new();
+    let (id, claim) = ready(&world);
+    let real = world.glb("real.glb", &maquette_glb::fixture::clean_prop());
+    let link = world.root.join("link.glb");
+    std::os::unix::fs::symlink(&real, &link).expect("link");
+    let message = world
+        .jobs
+        .deliver_studio(PROJECT, &id, &claim, &link, None)
+        .expect_err("a link")
+        .to_string();
+    assert!(message.contains("is a link"), "{message}");
+    // A link in the way of a folder does not hide the inbox either.
+    let inbox = world.root.join(&world.config.layout.inbox);
+    std::fs::create_dir_all(&inbox).expect("inbox");
+    std::fs::write(inbox.join("m.glb"), maquette_glb::fixture::clean_prop()).expect("glb");
+    let folder = world.root.join("shortcut");
+    std::os::unix::fs::symlink(&inbox, &folder).expect("link");
+    let via = world
+        .jobs
+        .deliver_studio(PROJECT, &id, &claim, &folder.join("m.glb"), None)
+        .expect_err("through a linked folder")
+        .to_string();
+    assert!(via.contains("own folders"), "{via}");
+}

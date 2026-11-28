@@ -3,7 +3,8 @@
 //! the send settled.
 
 use std::fs;
-use std::path::Path;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
 use super::steps::step_done;
 use super::{
@@ -12,11 +13,14 @@ use super::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::jobs::records::write_inbox;
-use crate::jobs::{JobKey, JobState, Provider, ProviderJobs, Stored, is_glb, touch_asset, update};
+use crate::jobs::{
+    JobKey, JobState, Provider, ProviderJobs, Stored, Workspace, is_glb, touch_asset, update,
+};
 use crate::presets::PresetVariant;
 use crate::studio::settings::motion_name;
 use crate::studio::{StudioStepKind, StudioTaskStatus};
 use maquette_base::history::now_ms;
+use maquette_model::assets::remove::TRASH_DIR;
 use maquette_model::assets::{AssetKind, AssetStatus};
 
 impl ProviderJobs {
@@ -45,7 +49,7 @@ impl ProviderJobs {
             .stored(project, id)
             .ok_or_else(|| crate::jobs::no_job(project, id))?;
         Self::check_delivery(&stored, claim)?;
-        let bytes = read_glb(file)?;
+        let bytes = read_glb(&workspace, file)?;
         let (bytes, unpacked, note) = match maquette_glb::meshopt::unpack_glb(&bytes) {
             Ok(Some(plain)) => (plain, true, None),
             Ok(None) => (bytes, false, None),
@@ -168,8 +172,37 @@ impl ProviderJobs {
     }
 }
 
-/// Reads the GLB an agent delivers: a local `.glb` file, nothing else.
-fn read_glb(file: &Path) -> CoreResult<Vec<u8>> {
+/// Reads at most `limit` bytes of `reader`; `None` when there is more, so
+/// a file that grows while it is read cannot pass the limit.
+fn read_bounded(reader: impl Read, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+/// The folders of the workspace that Maquette keeps its own files in, as
+/// paths with every link resolved: a delivery is a file the agent
+/// downloaded, never one of these.
+fn own_folders(workspace: &Workspace) -> Vec<PathBuf> {
+    let root = fs::canonicalize(&workspace.root).unwrap_or_else(|_| workspace.root.clone());
+    let layout = &workspace.config.layout;
+    [
+        layout.projects.as_str(),
+        layout.inbox.as_str(),
+        layout.cache.as_str(),
+        TRASH_DIR,
+    ]
+    .iter()
+    .map(|name| root.join(name))
+    .collect()
+}
+
+/// Reads the GLB an agent delivers: a local `.glb` file, nothing else. Not
+/// a link (it could point anywhere), not inside Maquette's own folders of
+/// the workspace, and read through a size limit.
+fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
     let is_glb_name = file
         .extension()
         .and_then(|e| e.to_str())
@@ -180,20 +213,49 @@ fn read_glb(file: &Path) -> CoreResult<Vec<u8>> {
             file.display()
         )));
     }
-    let meta = fs::metadata(file).map_err(|e| CoreError::io(file, e))?;
+    let meta = fs::symlink_metadata(file).map_err(|e| CoreError::io(file, e))?;
+    if meta.file_type().is_symlink() {
+        return Err(CoreError::Invalid(format!(
+            "{} is a link, not the downloaded file. Pass the .glb itself.",
+            file.display()
+        )));
+    }
     if !meta.is_file() {
         return Err(CoreError::Invalid(format!(
             "{} is not a file.",
             file.display()
         )));
     }
-    if meta.len() > MAX_DELIVERY_BYTES {
+    let resolved = fs::canonicalize(file).map_err(|e| CoreError::io(file, e))?;
+    if own_folders(workspace)
+        .iter()
+        .any(|folder| resolved.starts_with(folder))
+    {
         return Err(CoreError::Invalid(format!(
-            "{} is over 1 GB, more than a delivery takes.",
+            "{} is inside the workspace's own folders. Download the model to another folder (the Downloads folder will do) and pass that path.",
             file.display()
         )));
     }
-    let bytes = fs::read(file).map_err(|e| CoreError::io(file, e))?;
+    let too_big = || {
+        CoreError::Invalid(format!(
+            "{} is over 1 GB, more than a delivery takes.",
+            file.display()
+        ))
+    };
+    if meta.len() > MAX_DELIVERY_BYTES {
+        return Err(too_big());
+    }
+    let handle = fs::File::open(file).map_err(|e| CoreError::io(file, e))?;
+    // The file just opened is the one that was checked.
+    if !handle.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(CoreError::Invalid(format!(
+            "{} is not a file.",
+            file.display()
+        )));
+    }
+    let bytes = read_bounded(handle, MAX_DELIVERY_BYTES)
+        .map_err(|e| CoreError::io(file, e))?
+        .ok_or_else(too_big)?;
     if !is_glb(&bytes) {
         return Err(CoreError::Invalid(format!(
             "{} is not a GLB (it does not start with glTF). Download it again.",
@@ -201,4 +263,25 @@ fn read_glb(file: &Path) -> CoreResult<Vec<u8>> {
         )));
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::read_bounded;
+
+    #[test]
+    fn a_reader_that_passes_the_limit_is_refused() {
+        assert_eq!(
+            read_bounded(Cursor::new(vec![1u8; 10]), 10).expect("read"),
+            Some(vec![1u8; 10])
+        );
+        assert_eq!(
+            read_bounded(Cursor::new(vec![1u8; 11]), 10).expect("read"),
+            None
+        );
+        // An endless reader still stops.
+        assert_eq!(read_bounded(std::io::repeat(7), 64).expect("read"), None);
+    }
 }
