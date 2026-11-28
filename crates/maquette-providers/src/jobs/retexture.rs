@@ -188,6 +188,8 @@ impl ProviderJobs {
                 from_version: request.version,
             }),
             denied: false,
+            tripo_studio: None,
+            agent: None,
         };
         let stored = Stored::new(job.clone());
         let saving = self.shared.saving();

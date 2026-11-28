@@ -10,6 +10,9 @@
 //! A job is named by its project and its id ([`JobKey`]): ids are numbered
 //! per project (see [`ids`]), so every call that means one job takes both.
 
+mod agent;
+#[cfg(test)]
+mod agent_tests;
 mod cancel;
 mod credits;
 mod ids;
@@ -53,6 +56,7 @@ use maquette_model::project;
 use maquette_model::sends::{SendNotes, SendPorts, SentMaps, SentTo};
 use maquette_model::workspace::WorkspaceConfig;
 
+pub use agent::{Claimed, Delivered, Reported, STALE_CLAIM_MS, StudioError, StudioReport};
 pub use ids::JobKey;
 pub use model::{
     BakeBack, BakeState, CancelMode, InboxLink, JobPhase, JobState, Provider, ProviderEvent,
@@ -63,7 +67,7 @@ pub use request::{BatchFailure, BatchItem, BatchRequest, BatchSent, SendRequest}
 pub use retexture::RetextureRequest;
 pub use split::{SplitRequest, SplitSource};
 
-use model::{Chain, JobsFile, Stored};
+use model::{Chain, JobsFile, Stored, StudioChain};
 use shared::{Entry, Saving, Shared, Workspace};
 use store::{
     load, no_job, persist, resume_fixup, touch_asset, touch_in, update, update_in, update_with,
@@ -90,7 +94,18 @@ pub fn send_notes(job: &ProviderJob) -> SendNotes {
         .meshy
         .as_ref()
         .filter(|_| job.service == ProviderId::Meshy);
+    let studio = job
+        .tripo_studio
+        .as_ref()
+        .filter(|_| job.provider == Provider::TripoStudio);
     let (texture, pbr, large_textures) = match (tripo, meshy) {
+        _ if studio.is_some() => studio.map_or((true, true, false), |s| {
+            (
+                s.texture,
+                s.texture && s.pbr,
+                s.texture_quality != TripoTextureQuality::Standard,
+            )
+        }),
         (Some(t), _) => (
             t.texture,
             t.pbr,
@@ -163,8 +178,9 @@ impl Default for Options {
 fn cancel_mode(stored: &Stored) -> CancelMode {
     let job = &stored.job;
     match job.state {
-        JobState::Approval | JobState::Queued => CancelMode::Free,
+        JobState::Approval | JobState::Queued | JobState::WaitingForAgent => CancelMode::Free,
         JobState::Waiting => CancelMode::StopWaiting,
+        JobState::Running if job.provider == Provider::TripoStudio => CancelMode::Agent,
         JobState::Running if stored.chain.model_task.is_none() && !stored.chain.sending => {
             CancelMode::Free
         }
@@ -182,6 +198,7 @@ fn cancel_mode(stored: &Stored) -> CancelMode {
 fn snapshot(stored: &Stored) -> ProviderJob {
     let mut job = stored.job.clone();
     job.cancel = cancel_mode(stored);
+    job.agent = stored.chain.studio.as_ref().map(model::StudioChain::run);
     job
 }
 

@@ -1,6 +1,6 @@
 //! The provider jobs as the sends an asset remove looks at and stops.
 
-use super::{JobState, ProviderJob, ProviderJobs};
+use super::{JobState, Provider, ProviderJob, ProviderJobs};
 use crate::error::CoreResult;
 use maquette_model::assets::remove::{Sends, Sent, SentState};
 
@@ -12,8 +12,13 @@ impl From<&ProviderJob> for Sent {
             images: job.images.clone(),
             provider: job.provider.label(),
             state: match job.state {
+                // An agent's Tripo Studio run stops on its next report.
+                JobState::Running if job.provider == Provider::TripoStudio => SentState::Waiting,
                 JobState::Running => SentState::Running,
-                JobState::Approval | JobState::Queued | JobState::Waiting => SentState::Waiting,
+                JobState::Approval
+                | JobState::Queued
+                | JobState::Waiting
+                | JobState::WaitingForAgent => SentState::Waiting,
                 JobState::Inbox | JobState::Accepted | JobState::Failed | JobState::Cancelled => {
                     SentState::Done
                 }

@@ -43,6 +43,8 @@ pub(in crate::arrivals) fn waiting(asset: &str, name: &str, n: u32, created: f64
         studio: None,
         retexture: None,
         denied: false,
+        tripo_studio: None,
+        agent: None,
     }
 }
 

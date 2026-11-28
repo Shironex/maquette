@@ -127,6 +127,7 @@ pub(super) fn send_request(host: &dyn Host, args: &SendTo3dArgs) -> Result<SendR
         prompt: args.prompt.clone(),
         redo_of: None,
         studio: studio_choice(provider, service, args.mesh, args.rig)?,
+        tripo_studio: None,
     })
 }
 
@@ -203,6 +204,7 @@ pub(super) fn batch_request(
             prompt: arg.prompt.clone(),
             redo_of: None,
             studio: studio_choice(provider, service, arg.mesh, arg.rig).map_err(tag)?,
+            tripo_studio: None,
         });
     }
     Ok(BatchRequest {
@@ -221,5 +223,7 @@ pub(super) fn batch_request(
             .then(|| meshy_for(PresetVariant::Character))
             .transpose()?,
         studio: studio_choice(provider, service, args.mesh, args.rig)?,
+        tripo_studio_prop: None,
+        tripo_studio_character: None,
     })
 }

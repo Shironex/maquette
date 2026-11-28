@@ -8,13 +8,18 @@ use std::path::Path;
 use super::spend;
 use super::{
     CLOSED_WHILE_SENDING, Entry, FILE_VERSION, JOBS_FILE, JobKey, JobState, JobsFile,
-    KEEP_FINISHED, ProviderEvent, Saving, Shared, Stored, Workspace, snapshot,
+    KEEP_FINISHED, Provider, ProviderEvent, Saving, Shared, Stored, Workspace, snapshot,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::json::write_json;
 use maquette_base::history::now_ms;
 use maquette_model::assets::{self, AssetStatus, Stage};
 use maquette_model::project::{self, ProjectManifest};
+
+/// What a Tripo Studio send an agent held says after a restart.
+pub(super) const STUDIO_RESUMED: &str = "Maquette restarted while an agent held this send. It \
+     waits for an agent to claim it again; the Studio tasks already reported are kept, so \
+     nothing is paid twice.";
 
 /// Fixes a saved job up for a fresh start. True when it changed.
 pub(super) fn resume_fixup(stored: &mut Stored) -> bool {
@@ -26,6 +31,17 @@ pub(super) fn resume_fixup(stored: &mut Stored) -> bool {
                 "Maquette closed before you approved this send. Nothing was spent.".to_string(),
             );
             job.finished_at_ms = Some(now_ms());
+            true
+        }
+        JobState::Running if job.provider == Provider::TripoStudio => {
+            // The agent's claim ends with this app: any agent may claim it
+            // again, and gets the same keys and the tasks already reported.
+            job.state = JobState::WaitingForAgent;
+            job.phase = None;
+            job.message = Some(STUDIO_RESUMED.to_string());
+            if let Some(studio) = stored.chain.studio.as_mut() {
+                studio.claim = None;
+            }
             true
         }
         JobState::Running if stored.chain.sending && stored.chain.model_task.is_none() => {

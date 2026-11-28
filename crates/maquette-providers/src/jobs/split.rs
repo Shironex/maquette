@@ -344,7 +344,7 @@ fn prepare(
                 meshy_task(found.made.as_ref(), &label(&found)).map_err(CoreError::Invalid)?;
             (None, Some(settings), Some(task))
         }
-        Provider::ByHand => {
+        Provider::ByHand | Provider::TripoStudio => {
             return Err(CoreError::Invalid(
                 "Split with Tripo or Meshy here; the free split in Blender is a fix-up."
                     .to_string(),
@@ -426,6 +426,8 @@ fn prepare(
         studio: None,
         retexture: None,
         denied: false,
+        tripo_studio: None,
+        agent: None,
     };
     Ok((job, found.file))
 }

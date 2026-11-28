@@ -31,12 +31,27 @@ pub enum Provider {
     Tripo,
     Meshy,
     ByHand,
+    /// Tripo Studio, made by a connected agent through the Tripo Studio MCP
+    /// and paid from the Studio subscription. Maquette holds no key for it.
+    TripoStudio,
 }
 
 impl Provider {
+    /// The API service Maquette calls itself with a saved key, if any. By
+    /// hand and Tripo Studio need no key.
     pub fn service(self) -> Option<ProviderId> {
         match self {
             Self::Tripo => Some(ProviderId::Tripo),
+            Self::Meshy => Some(ProviderId::Meshy),
+            Self::ByHand | Self::TripoStudio => None,
+        }
+    }
+
+    /// The service whose presets a send starts from: Tripo's for Tripo
+    /// Studio, the one the send names for By hand (`None` here).
+    pub fn settings_service(self) -> Option<ProviderId> {
+        match self {
+            Self::Tripo | Self::TripoStudio => Some(ProviderId::Tripo),
             Self::Meshy => Some(ProviderId::Meshy),
             Self::ByHand => None,
         }
@@ -47,6 +62,7 @@ impl Provider {
             Self::Tripo => "Tripo",
             Self::Meshy => "Meshy",
             Self::ByHand => "By hand",
+            Self::TripoStudio => "Tripo Studio",
         }
     }
 }

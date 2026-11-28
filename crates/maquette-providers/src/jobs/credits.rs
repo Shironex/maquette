@@ -1,7 +1,7 @@
 //! Credits: what a send should cost before it goes, the ledger of what
 //! sends spent and the balance each provider reports.
 
-use super::{BatchRequest, ProviderJobs, SendRequest};
+use super::{BatchRequest, Provider, ProviderJobs, SendRequest};
 use crate::balance::{self, Balance};
 use crate::error::{CoreError, CoreResult};
 use crate::ledger::{self, Ledger};
@@ -10,7 +10,14 @@ use crate::pricing;
 
 /// The expected credits of one send, on its own settings or the saved preset.
 fn send_estimate(providers: &ProviderSettings, request: &SendRequest) -> Option<f64> {
-    let service = request.provider.service()?;
+    if let Some(studio) = request
+        .tripo_studio
+        .as_ref()
+        .filter(|_| request.provider == Provider::TripoStudio)
+    {
+        return Some(studio.credits());
+    }
+    let service = request.provider.settings_service()?;
     let tripo = (service == ProviderId::Tripo).then(|| {
         request
             .tripo
@@ -32,7 +39,8 @@ fn send_estimate(providers: &ProviderSettings, request: &SendRequest) -> Option<
 }
 
 impl ProviderJobs {
-    /// What a send should cost, from the price lists; `None` for By hand.
+    /// What a send should cost, from the price lists (Studio's reference
+    /// rules for Tripo Studio); `None` for By hand.
     /// Checks nothing else, so the panel can show it while it is edited.
     pub fn estimate(&self, request: &SendRequest) -> CoreResult<Option<f64>> {
         let workspace = self

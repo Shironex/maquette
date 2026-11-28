@@ -143,6 +143,7 @@ impl World {
             prompt: None,
             redo_of: None,
             studio: None,
+            tripo_studio: None,
         }
     }
 
@@ -1219,6 +1220,7 @@ fn batch(world: &World, provider: Provider, ids: &[String]) -> BatchRequest {
                 prompt: None,
                 redo_of: None,
                 studio: None,
+                tripo_studio: None,
             })
             .collect(),
         tripo_prop: None,
@@ -1226,6 +1228,8 @@ fn batch(world: &World, provider: Provider, ids: &[String]) -> BatchRequest {
         meshy_prop: None,
         meshy_character: None,
         studio: None,
+        tripo_studio_prop: None,
+        tripo_studio_character: None,
     }
 }
 

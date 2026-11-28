@@ -297,6 +297,7 @@ fn add_asset(root: &Path, config: &WorkspaceConfig) -> SendRequest {
         prompt: None,
         redo_of: None,
         studio: None,
+        tripo_studio: None,
     }
 }
 

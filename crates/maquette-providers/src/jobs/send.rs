@@ -14,6 +14,10 @@ use crate::error::{CoreError, CoreResult};
 use crate::handoff::Handoff;
 use crate::meshy;
 use crate::presets::{ProviderId, meshy_problem, tripo_problem};
+use crate::studio::{TripoStudioSettings, studio_problem};
+
+/// What a Tripo Studio send says while no agent has claimed it.
+pub(super) const AGENT_WAIT: &str = "Waiting for an agent with the Tripo Studio MCP to claim it";
 use maquette_base::history::now_ms;
 use maquette_model::assets::{self, AssetStatus, Stage};
 use maquette_model::project;
@@ -177,6 +181,10 @@ impl ProviderJobs {
             job.state = JobState::Approval;
             job.message = Some("Waiting for your approval before spending credits".to_string());
             AssetStatus::Queued
+        } else if job.provider == Provider::TripoStudio {
+            job.state = JobState::WaitingForAgent;
+            job.message = Some(AGENT_WAIT.to_string());
+            AssetStatus::Queued
         } else {
             job.state = JobState::Queued;
             AssetStatus::Queued
@@ -217,8 +225,13 @@ impl ProviderJobs {
                     "This send is not waiting for approval.".to_string(),
                 ));
             }
-            stored.job.state = JobState::Queued;
-            stored.job.message = None;
+            if stored.job.provider == Provider::TripoStudio {
+                stored.job.state = JobState::WaitingForAgent;
+                stored.job.message = Some(AGENT_WAIT.to_string());
+            } else {
+                stored.job.state = JobState::Queued;
+                stored.job.message = None;
+            }
             Ok(())
         })?;
         pump(&self.shared);
@@ -280,7 +293,11 @@ fn prepare(
         check_image(&project_dir, image)?;
     }
     let (images, views) = maquette_model::refs::send_order(&asset, &request.images);
-    let service = request.provider.service().unwrap_or(request.service);
+    let service = request
+        .provider
+        .settings_service()
+        .unwrap_or(request.service);
+    let studio_send = request.provider == Provider::TripoStudio;
     let providers = &workspace.config.providers;
     let (tripo, meshy) = match service {
         ProviderId::Tripo => {
@@ -288,7 +305,8 @@ fn prepare(
                 .tripo
                 .clone()
                 .unwrap_or_else(|| providers.tripo(request.variant).clone());
-            if let Some(problem) = tripo_problem(&preset) {
+            // A Tripo Studio send is checked on its Studio settings below.
+            if let Some(problem) = tripo_problem(&preset).filter(|_| !studio_send) {
                 return Err(CoreError::Invalid(problem));
             }
             (Some(preset), None)
@@ -314,6 +332,19 @@ fn prepare(
                 .unwrap_or_default()
                 .resolve(preset, request.variant)
         });
+    let tripo_studio = match (&tripo, studio_send) {
+        (Some(preset), true) => {
+            let settings = request
+                .tripo_studio
+                .clone()
+                .unwrap_or_else(|| TripoStudioSettings::from_preset(preset, request.variant));
+            if let Some(problem) = studio_problem(&settings) {
+                return Err(CoreError::Invalid(problem));
+            }
+            Some(settings)
+        }
+        _ => None,
+    };
     if let Some(service) = request.provider.service() {
         api_key(shared, service)?;
     }
@@ -336,7 +367,10 @@ fn prepare(
             && e.stored.job.provider == request.provider
             && matches!(
                 e.stored.job.state,
-                JobState::Approval | JobState::Queued | JobState::Running
+                JobState::Approval
+                    | JobState::Queued
+                    | JobState::Running
+                    | JobState::WaitingForAgent
             )
     }) {
         return Err(CoreError::Invalid(format!(
@@ -352,12 +386,15 @@ fn prepare(
         &project_dir,
         &asset.id,
     );
-    let estimate = crate::pricing::estimate(
-        request.provider,
-        request.variant,
-        tripo.as_ref(),
-        meshy.as_ref(),
-    );
+    let estimate = match &tripo_studio {
+        Some(settings) => Some(settings.credits()),
+        None => crate::pricing::estimate(
+            request.provider,
+            request.variant,
+            tripo.as_ref(),
+            meshy.as_ref(),
+        ),
+    };
     Ok(ProviderJob {
         id,
         project: request.project.clone(),
@@ -393,6 +430,8 @@ fn prepare(
         studio,
         retexture: None,
         denied: false,
+        tripo_studio,
+        agent: None,
     })
 }
 

@@ -204,6 +204,7 @@ fn redo_request(host: &dyn Host, args: &RedoArgs) -> Result<(SendRequest, String
                 variant,
                 studio_choice(provider, service, args.mesh, args.rig)?,
             ),
+            tripo_studio: None,
         },
         earlier.id,
     ))
@@ -250,6 +251,7 @@ fn redo_batch(host: &dyn Host, args: &RedoManyArgs) -> Result<BatchRequest, Tool
             prompt: job.prompt.clone().filter(|_| service == ProviderId::Meshy),
             redo_of: Some(job.id.clone()),
             studio: studio_for(job, provider, service, job.variant, asked),
+            tripo_studio: None,
         });
     }
     Ok(BatchRequest {
@@ -262,6 +264,8 @@ fn redo_batch(host: &dyn Host, args: &RedoManyArgs) -> Result<BatchRequest, Tool
         meshy_prop: None,
         meshy_character: None,
         studio: None,
+        tripo_studio_prop: None,
+        tripo_studio_character: None,
     })
 }
 

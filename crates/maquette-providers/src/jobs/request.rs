@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{Provider, ProviderJob};
 use crate::handoff::options::StudioChoice;
 use crate::presets::{MeshyPreset, PresetVariant, ProviderId, TripoPreset};
+use crate::studio::TripoStudioSettings;
 
 /// What a Send to 3D asks for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -31,6 +32,10 @@ pub struct SendRequest {
     /// follows the preset.
     #[serde(default)]
     pub studio: Option<StudioChoice>,
+    /// Tripo Studio only: what the agent asks the Studio MCP for. `None`
+    /// works it out from the Tripo preset.
+    #[serde(default)]
+    pub tripo_studio: Option<TripoStudioSettings>,
 }
 
 /// One asset of a batch send.
@@ -56,6 +61,10 @@ pub struct BatchItem {
     /// the batch's.
     #[serde(default)]
     pub studio: Option<StudioChoice>,
+    /// Tripo Studio only: this asset's own settings. `None` follows the
+    /// batch's for its variant.
+    #[serde(default)]
+    pub tripo_studio: Option<TripoStudioSettings>,
 }
 
 /// Several assets to one provider: one model per asset. The settings for
@@ -77,12 +86,18 @@ pub struct BatchRequest {
     /// field left out follows each asset's preset.
     #[serde(default)]
     pub studio: Option<StudioChoice>,
+    /// Tripo Studio only: the settings for props and for characters; `None`
+    /// works them out from the asset's Tripo preset.
+    #[serde(default)]
+    pub tripo_studio_prop: Option<TripoStudioSettings>,
+    #[serde(default)]
+    pub tripo_studio_character: Option<TripoStudioSettings>,
 }
 
 impl BatchRequest {
     /// The single send an item makes.
     pub fn send_request(&self, item: &BatchItem) -> SendRequest {
-        let service = self.provider.service().unwrap_or(self.service);
+        let service = self.provider.settings_service().unwrap_or(self.service);
         let character = item.variant == PresetVariant::Character;
         SendRequest {
             project: self.project.clone(),
@@ -119,6 +134,17 @@ impl BatchRequest {
                 (Some(own), batch) => Some(own.over(batch)),
                 (None, batch) => batch,
             },
+            tripo_studio: (self.provider == Provider::TripoStudio)
+                .then(|| {
+                    item.tripo_studio.clone().or_else(|| {
+                        if character {
+                            self.tripo_studio_character.clone()
+                        } else {
+                            self.tripo_studio_prop.clone()
+                        }
+                    })
+                })
+                .flatten(),
         }
     }
 }

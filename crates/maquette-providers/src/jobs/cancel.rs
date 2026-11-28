@@ -46,6 +46,14 @@ pub(super) fn stopped(mode: CancelMode, how: Stop, stored: &Stored) -> (String, 
             "Cancelled the rig before Meshy started it. The model's credits are spent."
         }
         CancelMode::Provider => "Cancelled before Meshy started it. Meshy refunds the credits.",
+        CancelMode::Agent if has_model => {
+            "Cancelled. The agent cancels its Tripo Studio task on its next report; a task Studio \
+             already finished is spent."
+        }
+        CancelMode::Agent => {
+            "Cancelled. The agent stops on its next report and cancels any Tripo Studio task it \
+             started."
+        }
         CancelMode::None => "Cancelled.",
     };
     let refunded = mode == CancelMode::Provider && stored.chain.rig_task.is_none();
@@ -111,7 +119,7 @@ impl ProviderJobs {
                     _ => "This job is already over.".to_string(),
                 }));
             }
-            CancelMode::Free | CancelMode::StopWaiting => {}
+            CancelMode::Free | CancelMode::StopWaiting | CancelMode::Agent => {}
         }
         let (message, refunded) = stopped(mode, how, &stored);
         self.mark_cancelled(key, true);
