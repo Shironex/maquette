@@ -300,7 +300,21 @@ fn a_studio_send_with_tasks_keeps_its_id_while_it_waits_for_an_agent() {
     let ids: Vec<&str> = jobs.iter().map(|s| s.job.id.as_str()).collect();
     assert_eq!(ids, ["lantern-2", "lantern-1"]);
 
-    // With no step reported there is nothing to protect: the older keeps it.
+    // A send claimed once keeps its id with no step reported: the agent
+    // may have submitted a task and been cut off before its first report,
+    // and a new id would mean new keys and a second charge.
+    let mut cut_off = record("waiting-for-agent", 2.0);
+    cut_off.job.provider = Provider::TripoStudio;
+    cut_off.chain = serde_json::from_value(json!({
+        "studio": { "nonce": "n", "claimedAtMs": 5.0, "steps": [] }
+    }))
+    .expect("chain");
+    let mut jobs = vec![record("failed", 1.0), cut_off];
+    assert!(make_unique(&mut jobs, &[]));
+    let ids: Vec<&str> = jobs.iter().map(|s| s.job.id.as_str()).collect();
+    assert_eq!(ids, ["lantern-2", "lantern-1"]);
+
+    // Never claimed and nothing reported: nothing to protect, the older keeps it.
     let mut idle = record("waiting-for-agent", 2.0);
     idle.job.provider = Provider::TripoStudio;
     let mut jobs = vec![record("failed", 1.0), idle];
