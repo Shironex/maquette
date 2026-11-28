@@ -294,7 +294,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Fail a Tripo Studio send you claimed, with a reason a person can act on (never a signed URL, grant or object key): the send ends failed, the asset shows it, and the ledger keeps only what Studio tasks already cost (credits when you know them; nothing when no task started). Use it whenever a step fails and recovering by its idempotency key does not help. A person or an agent can retry it later with retry_provider_jobs, which waits for approval again."
+        description = "Fail a Tripo Studio send you claimed, with a reason a person can act on (never a signed URL, grant or object key: links and signed queries are removed, and it is cut at 600 characters): the send ends failed, the asset shows it, and the ledger keeps only what Studio tasks already cost (credits when you know them; nothing recorded when no task was reported, so report_studio_task every task you submitted before failing). Use it whenever a step fails and recovering by its idempotency key does not help. A person or an agent can retry it later with retry_provider_jobs, which waits for approval again."
     )]
     async fn fail_studio_job(&self, Parameters(args): Parameters<FailStudioArgs>) -> Out {
         let found = self
