@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand';
 import { commands, errorMessage } from '@/ipc/client';
-import { PROVIDER_LABEL, SERVICE_LABEL, jobKey, sameJob } from './providers';
+import { PROVIDER_LABEL, SERVICE_LABEL, jobKey, sameJob, settingsService } from './providers';
 import { initialMatches } from './batch';
 import { createBatchSlice } from './create-batch-slice';
 import { createRedoSlice } from './create-redo-slice';
@@ -111,7 +111,8 @@ export const useProvidersStore = create<ProvidersStore>((set, get, api) => ({
       const fresh = draftFrom({ ...panel.options, variant: patch.variant }, draft.provider);
       draft = { ...draft, tripo: fresh.tripo, meshy: fresh.meshy, studio: fresh.studio };
     }
-    if (patch.provider && patch.provider !== 'by-hand') draft.service = patch.provider;
+    if (patch.provider && patch.provider !== 'by-hand')
+      draft.service = settingsService(patch.provider);
     set({ panel: { ...panel, draft } });
   },
 

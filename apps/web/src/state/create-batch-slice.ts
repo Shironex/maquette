@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand';
 import { commands, errorMessage } from '@/ipc/client';
-import { PROVIDER_LABEL } from './providers';
+import { PROVIDER_LABEL, settingsService } from './providers';
 import { batchDraft, batchRequest, presetChanges, pruneItems, studioFor } from './batch';
 import { foldIn, notify, savedPresets } from './providers-store-helpers';
 import type { ProvidersStore } from './providers-store.types';
@@ -57,7 +57,8 @@ export const createBatchSlice: StateCreator<ProvidersStore, [], [], BatchSlice> 
     const batch = get().batch;
     if (!batch?.draft) return;
     const draft = { ...batch.draft, ...patch };
-    if (patch.provider && patch.provider !== 'by-hand') draft.service = patch.provider;
+    if (patch.provider && patch.provider !== 'by-hand')
+      draft.service = settingsService(patch.provider);
     set({ batch: { ...batch, draft, confirming: false } });
   },
 

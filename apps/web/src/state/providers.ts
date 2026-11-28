@@ -18,7 +18,13 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   tripo: 'Tripo',
   meshy: 'Meshy',
   'by-hand': 'By hand',
+  'tripo-studio': 'Tripo Studio',
 };
+
+/** The service whose presets a provider other than By hand sends with. */
+export function settingsService(provider: Exclude<Provider, 'by-hand'>): ProviderId {
+  return provider === 'tripo-studio' ? 'tripo' : provider;
+}
 
 export const SERVICE_LABEL: Record<ProviderId, string> = { tripo: 'Tripo', meshy: 'Meshy' };
 
@@ -96,6 +102,8 @@ export function jobChip(job: ProviderJob): JobChip {
       return { status: 'running', label: `${percent(job)}%` };
     case 'waiting':
       return { status: 'queued', label: 'Waiting for your model', icon: 'hand-pointing' };
+    case 'waiting-for-agent':
+      return { status: 'queued', label: 'Waiting for an agent', icon: 'robot' };
     case 'inbox':
       return { status: 'review', label: 'In the Inbox', icon: 'tray' };
     case 'accepted':

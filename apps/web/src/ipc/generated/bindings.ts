@@ -1232,6 +1232,16 @@ export type AgentRules = {
 	toolGroupsOff?: string[],
 };
 
+/**  What the app shows of an agent's run. */
+export type AgentRun = {
+	/**  True while an agent holds the send. */
+	claimed: boolean,
+	claimedAtMs: number | null,
+	/**  The agent's last report, claim or delivery. */
+	lastReportMs: number | null,
+	steps: StudioStep[],
+};
+
 export type AgentSettings = {
 	mcpEnabled: boolean,
 	/**
@@ -2158,6 +2168,11 @@ export type BatchItem = {
 	 *  the batch's.
 	 */
 	studio?: StudioChoice | null,
+	/**
+	 *  Tripo Studio only: this asset's own settings. `None` follows the
+	 *  batch's for its variant.
+	 */
+	tripoStudio?: TripoStudioSettings | null,
 };
 
 /**  One asset of the batch panel: its refs and the preset it starts from. */
@@ -2198,6 +2213,12 @@ export type BatchRequest = {
 	 *  field left out follows each asset's preset.
 	 */
 	studio?: StudioChoice | null,
+	/**
+	 *  Tripo Studio only: the settings for props and for characters; `None`
+	 *  works them out from the asset's Tripo preset.
+	 */
+	tripoStudioProp?: TripoStudioSettings | null,
+	tripoStudioCharacter?: TripoStudioSettings | null,
 };
 
 /**  What a batch send started. */
@@ -2608,6 +2629,11 @@ export type CancelMode =
 "provider" | 
 /**  By hand: stop waiting. */
 "stop-waiting" | 
+/**
+ *  Tripo Studio: the agent running it is told on its next report and
+ *  cancels its Studio task; a task Studio already finished is spent.
+ */
+"agent" | 
 /**  Too late: Tripo has no cancel, or the job is over. */
 "none";
 
@@ -4459,6 +4485,11 @@ export type JobState =
 "approval" | "queued" | "running" | 
 /**  By hand: waiting for your model. */
 "waiting" | 
+/**
+ *  Tripo Studio: waiting for an agent to claim it. Once claimed it is
+ *  Running, with the step in its phase.
+ */
+"waiting-for-agent" | 
 /**  The GLB is in the inbox, linked to the asset. */
 "inbox" | "accepted" | "failed" | "cancelled";
 
@@ -7109,7 +7140,12 @@ export type ProjectTemplate = "floating-diorama" | "room" | "character-showcase"
 "game-import";
 
 /**  How a model gets made. */
-export type Provider = "tripo" | "meshy" | "by-hand";
+export type Provider = "tripo" | "meshy" | "by-hand" | 
+/**
+ *  Tripo Studio, made by a connected agent through the Tripo Studio MCP
+ *  and paid from the Studio subscription. Maquette holds no key for it.
+ */
+"tripo-studio";
 
 /**  Everything the send panel and Settings offer. */
 export type ProviderCatalog = {
@@ -7197,6 +7233,13 @@ export type ProviderJob = {
 	 *  to the provider and nothing was spent.
 	 */
 	denied?: boolean,
+	/**  Tripo Studio only: what the agent asks the Studio MCP for. */
+	tripoStudio?: TripoStudioSettings | null,
+	/**
+	 *  Tripo Studio only: who holds it and the Studio tasks reported so
+	 *  far. Filled from the saved chain when the job is read.
+	 */
+	agent?: AgentRun | null,
 };
 
 /**
@@ -9836,6 +9879,11 @@ export type SendRequest = {
 	 *  follows the preset.
 	 */
 	studio?: StudioChoice | null,
+	/**
+	 *  Tripo Studio only: what the agent asks the Studio MCP for. `None`
+	 *  works it out from the Tripo preset.
+	 */
+	tripoStudio?: TripoStudioSettings | null,
 };
 
 /**  One waiting send, ranked against a download. */
@@ -10746,16 +10794,74 @@ export type StudioChoice = {
 /**  Tripo Studio's mesh tab. */
 export type StudioMesh = "hd-model" | "smart-mesh";
 
+/**  A model on the Tripo Studio MCP. The value is the MCP's `model_version`. */
+export type StudioModel = "v2.5-20250123" | "v3.0-20250812" | "v3.1-20260211" | 
+/**  Smart Mesh P1: triangles only, at most 20,000 faces. */
+"Nexus-v1.0-20260214" | 
+/**  Smart Mesh P2: quads or triangles, and the only one with symmetry. */
+"Nexus-v2.0-20260801";
+
 /**  The rig Tripo Studio adds once the model is made. */
 export type StudioRig = 
 /**  A humanoid on the Mixamo skeleton. */
 "biped" | "quadruped" | "multi-legged" | "none";
+
+/**  The bone naming `tripo_rig_model` uses. */
+export type StudioRigSpec = "tripo" | "mixamo" | "actorcore" | "unity" | "unreal" | "vrm";
+
+/**
+ *  The rig a Tripo Studio send adds once the model is made, and the clips
+ *  it retargets onto it.
+ */
+export type StudioRigging = {
+	topology: StudioTopology,
+	spec: StudioRigSpec,
+	/**
+	 *  Motions to retarget, one task each: a Studio motion id
+	 *  (`preset:biped:walk`) or a Maquette preset (`preset:walk`), which the
+	 *  agent looks up by name with `tripo_list_motion_presets`. At most 5.
+	 */
+	animations?: string[],
+};
 
 /**  The Tripo Studio settings a By hand send went with. */
 export type StudioSettings = {
 	mesh: StudioMesh,
 	rig: StudioRig,
 };
+
+/**  One Studio task of a send. */
+export type StudioStep = {
+	kind: StudioStepKind,
+	/**  For a retarget: the motion as the send asked for it. */
+	motion?: string | null,
+	/**  The idempotency key the task went with. */
+	key: string,
+	taskId: string,
+	status: StudioTaskStatus,
+	/**  The model it made, once it succeeded. */
+	modelId?: string | null,
+	/**  Credits the agent reported for it. */
+	credits?: number | null,
+	/**  0 to 1, when the agent reported it. */
+	progress?: number | null,
+	updatedAtMs: number | null,
+};
+
+/**  A step of a Tripo Studio send. */
+export type StudioStepKind = 
+/**  Image or multiview to model. */
+"model" | "rig" | 
+/**  One clip retargeted onto the rig. */
+"retarget";
+
+/**  Where a Studio task is, as the agent reported it. */
+export type StudioTaskStatus = 
+/**  Accepted, queued or running in Studio. */
+"running" | "success" | "failed" | "cancelled";
+
+/**  The skeleton shape `tripo_rig_model` fits. */
+export type StudioTopology = "biped" | "quadruped" | "hexapod" | "octopod" | "avian" | "serpentine" | "aquatic" | "others";
 
 export type StyleBoard = {
 	version: number,
@@ -11173,6 +11279,28 @@ export type TripoSplit = {
 	splitByConnectivity: boolean,
 	/**  A second task that completes the parts, when set. */
 	complete: CompletionMode | null,
+};
+
+/**  What a Tripo Studio send asks the Studio MCP for. */
+export type TripoStudioSettings = {
+	model: StudioModel,
+	/**  Detailed geometry: HD v3.1 only. */
+	geometryQuality: TripoGeometryQuality,
+	/**  Quad topology: HD and Smart Mesh P2. P1 makes triangles only. */
+	quad: boolean,
+	/**  Smart Mesh P2 only. */
+	symmetry: boolean,
+	/**  The face limit asked for; 0 leaves it to Tripo. */
+	faceLimit: number,
+	texture: boolean,
+	/**  2K, 4K or 8K; only with a texture. */
+	textureQuality: TripoTextureQuality,
+	/**  PBR maps; only with a texture. */
+	pbr: boolean,
+	/**  Remove the lighting baked into the texture; only with a texture. */
+	delight: boolean,
+	/**  The rig and its clips; `None` makes no rig. */
+	rig: StudioRigging | null,
 };
 
 export type TripoTextureQuality = "standard" | "detailed" | "extreme";
