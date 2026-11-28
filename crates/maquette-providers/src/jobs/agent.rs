@@ -125,6 +125,37 @@ fn token(key: &JobKey) -> String {
     format!("claim-{:016x}", hasher.finish())
 }
 
+/// What a failure reason must not carry into `providers.json`, which
+/// syncs between computers: a link, or a piece of a signed one.
+const SECRET_MARKS: [&str; 7] = [
+    "://",
+    "x-amz-",
+    "x-goog-",
+    "signature=",
+    "sig=",
+    "token=",
+    "access_key",
+];
+
+/// The reason an agent gave for a failure, kept to one line of at most
+/// [`MAX_REASON`] characters, with every word that looks like a link or a
+/// signed query (`https://`, `X-Amz-`, `Signature=`, `token=`) replaced:
+/// Studio's download links are signed and grant access to a person's files.
+pub(super) fn clean_reason(reason: &str) -> String {
+    let words: Vec<&str> = reason
+        .split_whitespace()
+        .map(|word| {
+            let lower = word.to_ascii_lowercase();
+            if SECRET_MARKS.iter().any(|mark| lower.contains(mark)) {
+                "[link removed]"
+            } else {
+                word
+            }
+        })
+        .collect();
+    words.join(" ").chars().take(MAX_REASON).collect()
+}
+
 pub(super) fn plain_id(what: &str, id: &str) -> CoreResult<()> {
     let ok = !id.is_empty()
         && id.len() <= MAX_ID
@@ -323,7 +354,7 @@ impl ProviderJobs {
         if reason.is_empty() {
             return Err(CoreError::Invalid("Say why it failed.".to_string()).into());
         }
-        let reason: String = reason.chars().take(MAX_REASON).collect();
+        let reason = clean_reason(reason);
         if credits.is_some_and(|c| !c.is_finite() || c < 0.0) {
             return Err(CoreError::Invalid("credits cannot be negative.".to_string()).into());
         }

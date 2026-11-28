@@ -193,3 +193,50 @@ fn a_cancelled_send_takes_a_report_only_from_the_agent_that_held_it() {
     );
     assert!(other.spends().is_empty());
 }
+
+#[test]
+fn a_failure_reason_never_keeps_a_link_or_a_signed_query() {
+    let world = World::new();
+    let (id, claim) = claimed(&world);
+    let reason = "Download failed for https://tripo-data.example/model.glb?X-Amz-Signature=abc123&X-Amz-Credential=k \
+                  (see http://host/x), retry with token=secret later\nsecond line";
+    let job = world
+        .jobs
+        .fail_studio(PROJECT, &id, &claim, reason, None)
+        .expect("fail");
+    let message = job.message.expect("message");
+    for leaked in ["https://", "http://", "Amz", "abc123", "secret", "token="] {
+        assert!(!message.contains(leaked), "{leaked} in {message}");
+    }
+    assert!(
+        message.contains("Download failed for [link removed]"),
+        "{message}"
+    );
+    assert!(!message.contains('\n'), "one line");
+    // The saved file is the one that syncs: it holds no link either.
+    let dir = maquette_model::project::dir(&world.root, &world.config.layout, PROJECT)
+        .expect("project dir");
+    let file = std::fs::read_to_string(dir.join(crate::jobs::JOBS_FILE)).expect("providers.json");
+    assert!(file.contains("Download failed"), "the reason is saved");
+    assert!(
+        !file.contains("X-Amz") && !file.contains("abc123"),
+        "{file}"
+    );
+}
+
+#[test]
+fn a_long_failure_reason_is_cut() {
+    let world = World::new();
+    let (id, claim) = claimed(&world);
+    let reason = "word ".repeat(400);
+    let job = world
+        .jobs
+        .fail_studio(PROJECT, &id, &claim, &reason, None)
+        .expect("fail");
+    let message = job.message.expect("message");
+    assert!(
+        message.chars().count() <= 600 + "Tripo Studio: ".len(),
+        "{}",
+        message.len()
+    );
+}
