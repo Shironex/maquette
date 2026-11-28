@@ -1,22 +1,26 @@
 import { Button, HelpMark, Icon, InlineBanner, SegmentedControl, Tooltip, cn } from '@maquette/ui';
 import { SheetFooter } from '@/features/common/Sheet';
 import {
+  agentBatch,
   batchLabel,
   isCustom,
   itemDiff,
   itemMeshy,
   itemStudio,
   itemTripo,
+  itemTripoStudio,
   studioBatch,
   type BatchDraft,
 } from '@/state/batch';
 import { PROVIDER_LABEL, SERVICE_LABEL } from '@/state/providers';
 import { formatCredits } from '@/state/credits';
+import { AgentHint } from '../../AgentHint';
 import { CostEstimate } from '../../CostEstimate';
 import { MeshyPresetFields, TripoPresetFields } from '../../PresetFields';
 import { PromptField } from '../../PromptField';
 import { SectionTitle } from '../../SectionTitle';
 import { StudioFields } from '../../StudioFields';
+import { StudioSettingsFields } from '../../StudioSettingsFields';
 import { PROVIDERS, SERVICES } from '../../choices';
 import {
   useBatchActions,
@@ -54,6 +58,7 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
   const service = draft.service;
   const api = draft.provider !== 'by-hand';
   const studio = studioBatch(draft);
+  const agent = agentBatch(draft);
   const n = draft.items.length;
   const asking = confirming && api && !blocker;
   const assetsAside = `${n} ${n === 1 ? 'asset' : 'assets'}, one model each`;
@@ -72,7 +77,15 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
       onToggle={() => toggle(item.asset)}
       onClear={() => setItemPreset(item.asset, null)}
       fields={
-        service === 'tripo' ? (
+        agent ? (
+          <StudioSettingsFields
+            compact
+            name={item.name}
+            variant={item.variant}
+            value={itemTripoStudio(draft, item)}
+            onChange={next => setItemPreset(item.asset, { tripoStudio: next })}
+          />
+        ) : service === 'tripo' ? (
           <>
             {studio ? (
               <StudioFields
@@ -146,6 +159,14 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
                   onChange={next => setBatch({ service: next })}
                 />
               </div>
+            </div>
+          ) : agent ? (
+            <div className="flex flex-col gap-1.5 rounded-card border border-line bg-raised px-3 py-2.5">
+              <p className="text-meta text-fg-dim">
+                Paid from your Tripo Studio subscription, not the API balance. Each asset waits in
+                the queue until an agent takes it.
+              </p>
+              <AgentHint />
             </div>
           ) : key?.saved ? (
             <p className="flex items-start gap-2 text-meta text-fg-mute">
@@ -247,10 +268,18 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
             </div>
           ) : (
             <p className="text-meta text-fg-dim">
-              Every asset uses the {shown} preset of {SERVICE_LABEL[service]}.
+              Every asset uses the {shown} preset of{' '}
+              {agent ? 'Tripo Studio' : SERVICE_LABEL[service]}.
             </p>
           )}
-          {service === 'tripo' ? (
+          {agent ? (
+            <StudioSettingsFields
+              compact
+              variant={shown}
+              value={draft.tripoStudio[shown]}
+              onChange={next => setPreset(shown, { tripoStudio: next })}
+            />
+          ) : service === 'tripo' ? (
             <>
               {studio ? (
                 <StudioFields
@@ -305,7 +334,9 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
                   : ''}
                 {draft.provider === 'tripo'
                   ? ' Tripo cannot cancel a task once it is sent.'
-                  : ' You can cancel each one while Meshy has not started it.'}
+                  : agent
+                    ? ' Each waits for an agent, and you can cancel it until one starts it.'
+                    : ' You can cancel each one while Meshy has not started it.'}
               </p>
             </div>
           </div>
@@ -318,20 +349,22 @@ export default function BatchForm({ projectDir, draft, redo = false }: BatchForm
           </p>
         )}
         <div className="flex items-center justify-end gap-2">
-          <CostEstimate credits={estimate} className="mr-auto" />
+          <CostEstimate credits={estimate} studio={agent} className="mr-auto" />
           <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
           <Button
             variant="primary"
-            icon={api ? 'cube' : 'folder'}
+            icon={agent ? 'robot' : api ? 'cube' : 'folder'}
             loading={sending}
             disabled={Boolean(blocker) || sending}
             disabledReason={blocker ?? undefined}
             tooltip={
-              api
-                ? 'Sends every image set in this batch to the provider; this spends the credits estimated here'
-                : "Writes a handoff folder per asset to use on the provider's site; no credits are spent"
+              agent
+                ? 'Queues every image set in this batch for an agent with the Tripo Studio MCP; it spends Studio subscription credits, about the estimate shown here'
+                : api
+                  ? 'Sends every image set in this batch to the provider; this spends the credits estimated here'
+                  : "Writes a handoff folder per asset to use on the provider's site; no credits are spent"
             }
             onClick={() => void send()}
           >

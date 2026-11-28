@@ -78,6 +78,48 @@ describe('the batch send panel', () => {
     ]);
   });
 
+  it('sends a batch to Tripo Studio with no key, each asset waiting for an agent', async () => {
+    useProvidersStore.setState({ keys: [] });
+    const panel = await openBatch(['lantern-post', 'sigil-door']);
+    await userEvent.click(
+      within(within(panel).getByRole('group', { name: 'Provider' })).getByRole('button', {
+        name: 'Tripo Studio (agent)',
+      })
+    );
+    expect(within(panel).getByText(/maquette-tripo-studio-round skill/)).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Open Settings' })).toBeNull();
+    expect(within(panel).getAllByRole('combobox', { name: 'Studio model' }).length).toBeGreaterThan(
+      0
+    );
+    // One asset takes its own model; P1 makes triangles only, so quad stays off.
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Custom settings for Lantern post' })
+    );
+    const own = within(panel).getByRole('group', { name: 'Lantern post settings' });
+    await userEvent.selectOptions(
+      within(own).getByRole('combobox', { name: 'Studio model for Lantern post' }),
+      'Smart Mesh P1'
+    );
+    expect(within(own).getByRole('switch', { name: 'Quad for Lantern post' })).toBeDisabled();
+    expect(within(panel).getByText('Custom')).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send 2 to Tripo Studio' }));
+    expect(within(panel).getByRole('alert')).toHaveTextContent(
+      'Each waits for an agent, and you can cancel it until one starts it.'
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Yes, send 2' }));
+    await waitFor(() => expect(useProvidersStore.getState().batch).toBeNull());
+    const fresh = useProvidersStore
+      .getState()
+      .jobs.filter(j => ['lantern-post-2', 'sigil-door-2'].includes(j.id));
+    expect(fresh.map(j => [j.provider, j.state, j.cancel])).toEqual([
+      ['tripo-studio', 'waiting-for-agent', 'free'],
+      ['tripo-studio', 'waiting-for-agent', 'free'],
+    ]);
+    expect(fresh[0]?.tripoStudio?.model).toBe('Nexus-v1.0-20260214');
+    expect(fresh[1]?.tripoStudio?.model).toBe('v3.1-20260211');
+  });
+
   it('will not send an asset without refs', async () => {
     const panel = await openBatch(['lantern-post', 'veil-platform']);
     expect(within(panel).getByText('No refs yet')).toBeInTheDocument();

@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import { commands, errorMessage } from '@/ipc/client';
 import { PROVIDER_LABEL, settingsService } from './providers';
 import { batchDraft, batchRequest, presetChanges, pruneItems, studioFor } from './batch';
+import { studioDefaultsFor } from './studio-send';
 import { foldIn, notify, savedPresets } from './providers-store-helpers';
 import type { ProvidersStore } from './providers-store.types';
 
@@ -78,6 +79,8 @@ export const createBatchSlice: StateCreator<ProvidersStore, [], [], BatchSlice> 
     if (preset.tripo) draft.tripo = { ...draft.tripo, [variant]: preset.tripo };
     if (preset.meshy) draft.meshy = { ...draft.meshy, [variant]: preset.meshy };
     if (preset.studio) draft.studio = { ...draft.studio, [variant]: preset.studio };
+    if (preset.tripoStudio)
+      draft.tripoStudio = { ...draft.tripoStudio, [variant]: preset.tripoStudio };
     set({ batch: { ...batch, draft: pruneItems(draft), confirming: false } });
   },
 
@@ -87,13 +90,16 @@ export const createBatchSlice: StateCreator<ProvidersStore, [], [], BatchSlice> 
     const { draft } = batch;
     const items = draft.items.map(item => {
       if (item.asset !== asset) return item;
-      if (!preset) return { ...item, tripo: {}, meshy: {}, studio: {} };
+      if (!preset) return { ...item, tripo: {}, meshy: {}, studio: {}, tripoStudio: {} };
       return {
         ...item,
         ...(preset.tripo && { tripo: presetChanges(draft.tripo[item.variant], preset.tripo) }),
         ...(preset.meshy && { meshy: presetChanges(draft.meshy[item.variant], preset.meshy) }),
         ...(preset.studio && {
           studio: presetChanges(draft.studio[item.variant], preset.studio),
+        }),
+        ...(preset.tripoStudio && {
+          tripoStudio: presetChanges(draft.tripoStudio[item.variant], preset.tripoStudio),
         }),
       };
     });
@@ -121,6 +127,7 @@ export const createBatchSlice: StateCreator<ProvidersStore, [], [], BatchSlice> 
           tripo: structuredClone(saved.tripo),
           meshy: structuredClone(saved.meshy),
           studio: studioFor(saved.tripo),
+          tripoStudio: studioDefaultsFor(saved.tripo),
         },
         confirming: false,
       },

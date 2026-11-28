@@ -16,6 +16,7 @@ import {
   isCustom,
   itemDiff,
   itemTripo,
+  itemTripoStudio,
   pruneItems,
   nextSelection,
   presetChanges,
@@ -99,6 +100,7 @@ describe('a batch send', () => {
         prompt: null,
         redoOf: null,
         studio: null,
+        tripoStudio: null,
       },
       {
         asset: 'sculptor',
@@ -109,6 +111,7 @@ describe('a batch send', () => {
         prompt: null,
         redoOf: null,
         studio: null,
+        tripoStudio: null,
       },
     ]);
     expect(batchLabel(props)).toBe('Send 2 to Meshy');
@@ -333,5 +336,52 @@ describe('the By hand checklist', () => {
       ],
     };
     expect(initialMatches(scan)).toEqual({ '/d/lantern_post.glb': 'lamp-1', '/d/model.glb': null });
+  });
+});
+
+describe('a Tripo Studio batch', () => {
+  const catalog = { tripoModels: [], meshyModels: [] };
+  const studioDraft = () => batchDraft(options(), presets.tripo, presets.meshy, 'tripo-studio');
+
+  it('sends the Studio settings of each kind, with no key to save first', () => {
+    const draft = studioDraft();
+    expect(draft.service).toBe('tripo');
+    expect(batchBlocker(draft, [], null)).toBeNull();
+    expect(batchLabel(draft)).toBe('Send 2 to Tripo Studio');
+    const request = batchRequest('frostveil', draft);
+    expect(request.provider).toBe('tripo-studio');
+    expect(request.tripoStudioProp).toMatchObject({ model: 'v3.1-20260211', rig: null });
+    expect(request.tripoStudioCharacter).toMatchObject({ model: 'v3.1-20260211' });
+    expect(request.items.every(i => i.tripoStudio === null)).toBe(true);
+  });
+
+  it('keeps an asset own changes over the batch, held to the rules of its kind', () => {
+    const draft = studioDraft();
+    const [lamp] = draft.items;
+    const items = [
+      { ...lamp!, tripoStudio: { model: 'Nexus-v1.0-20260214' as const, quad: true } },
+    ];
+    const custom = { ...draft, items };
+    expect(isCustom(custom, items[0]!)).toBe(true);
+    // P1 makes triangles only, so the quad switch does not reach the request.
+    expect(itemTripoStudio(custom, items[0]!)).toMatchObject({
+      model: 'Nexus-v1.0-20260214',
+      quad: false,
+    });
+    expect(itemDiff(custom, items[0]!, catalog)).toBe('Smart Mesh P1');
+    expect(batchRequest('frostveil', custom).items[0]?.tripoStudio).toMatchObject({
+      model: 'Nexus-v1.0-20260214',
+      quad: false,
+    });
+    expect(batchProblem(custom, catalog)).toBeNull();
+    expect(
+      pruneItems({ ...custom, items: [{ ...items[0]!, tripoStudio: {} }] }).items[0]?.tripoStudio
+    ).toEqual({});
+  });
+
+  it('sums each kind up in a Studio line', () => {
+    const lines = batchLines(studioDraft(), catalog);
+    expect(lines[0]).toMatch(/^Props: Tripo Studio HD Model v3\.1/);
+    expect(lines[1]).toMatch(/^Characters: Tripo Studio HD Model v3\.1/);
   });
 });

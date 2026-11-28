@@ -14,6 +14,7 @@ import type {
 } from '@/ipc/client';
 import { presetChanges, studioFor, type BatchDraft } from './batch';
 import { MAX_IMAGES, PROVIDER_LABEL, isActive, type SendDraft } from './providers';
+import { studioDefaultsFor } from './studio-send';
 
 /** Why an inbox model cannot be redone, or null. */
 export function redoBlocker(item: Pick<InboxItem, 'link'>): string | null {
@@ -39,6 +40,7 @@ export function redoDraft(job: ProviderJob, options: SendOptions, fresh: SendDra
     meshy: job.meshy ? structuredClone(job.meshy) : fresh.meshy,
     prompt: job.prompt ?? '',
     studio: job.studio ?? fresh.studio,
+    tripoStudio: job.tripoStudio ?? fresh.tripoStudio,
   };
 }
 
@@ -81,6 +83,7 @@ export function redoBatchDraft(base: BatchDraft, sources: RedoSources): BatchDra
     tripo,
     meshy,
     studio: studioFor(tripo),
+    tripoStudio: studioDefaultsFor(tripo),
     items: base.items.map(item => {
       const job = sources[item.asset];
       if (!job) return item;
@@ -91,6 +94,9 @@ export function redoBatchDraft(base: BatchDraft, sources: RedoSources): BatchDra
         tripo: job.service === service ? own<TripoPreset>(job.tripo, tripo, job.variant) : {},
         meshy: job.service === service ? own<MeshyPreset>(job.meshy, meshy, job.variant) : {},
         studio: job.studio ? presetChanges(studioFor(tripo)[job.variant], job.studio) : {},
+        tripoStudio: job.tripoStudio
+          ? presetChanges(studioDefaultsFor(tripo)[job.variant], job.tripoStudio)
+          : {},
         prompt: job.prompt ?? '',
         redoOf: job.id,
       };
