@@ -203,17 +203,26 @@ impl ProviderJobs {
                 return Err(not_studio(&stored.job));
             }
             cancelled = stored.job.state == JobState::Cancelled;
-            if !cancelled {
-                if stored.job.state != JobState::Running {
-                    return Err(CoreError::Invalid(format!(
-                        "This send is {}: there is nothing to report.",
-                        state_word(stored.job.state)
-                    )));
-                }
-                if let Err(message) = check_claim(stored, claim) {
-                    held = Some(message.clone());
-                    return Err(CoreError::Invalid(message));
-                }
+            if !cancelled && stored.job.state != JobState::Running {
+                return Err(CoreError::Invalid(format!(
+                    "This send is {}: there is nothing to report.",
+                    state_word(stored.job.state)
+                )));
+            }
+            // A cancelled send takes a report from the agent that held it
+            // only: a task it made after the cancel still has to reach the
+            // ledger, but nobody else may write there.
+            if let Err(message) = check_claim(stored, claim) {
+                let message = if cancelled {
+                    format!(
+                        "{} was cancelled in Maquette and you do not hold it, so nothing you report is recorded. Stop, and cancel any Tripo Studio task you started for it.",
+                        stored.job.id
+                    )
+                } else {
+                    message
+                };
+                held = Some(message.clone());
+                return Err(CoreError::Invalid(message));
             }
             let job = stored.job.clone();
             let studio = stored.chain.studio.get_or_insert_with(StudioChain::default);

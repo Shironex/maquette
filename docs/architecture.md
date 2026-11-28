@@ -987,7 +987,9 @@ queue, the settings, the ledger and the inbox.
   unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
   character and settles.
 - **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
-  answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free.
+  answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free. Only
+  the agent that held the send may report after a cancel; a task first reported then writes its
+  `sent` and `settled` ledger lines together, and a later success corrects the settlement.
 - **Ledger.** `studio/credits.rs` is Tripo's reference table (HD 15, P1 35, P2 100; 2K +10, 4K
   +20, 8K +30; PBR +5; HD quads +5; HD detailed +15; rig 20; retarget 0). The same table prices a
   By hand Tripo card (`subscription.rs`). `jobs/spend.rs` writes a subscription `sent` line at the

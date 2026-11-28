@@ -11,6 +11,13 @@
 //! delivered (with the agent's figure when it gave one, else the reference
 //! estimate) or the send fails or is cancelled. A send that ends before any
 //! Studio task was reported writes nothing: nothing was charged.
+//!
+//! A cancelled Studio send can still hear from its agent, which may have
+//! made tasks the cancel never saw. A first report after the cancel writes
+//! the `sent` line and its `settled` line together, so no line is left
+//! pending for good; a later report that more of the send finished (the
+//! model task succeeded after all) writes a corrected `settled` line, since
+//! Studio keeps the credits of a task it finished.
 
 use super::{JobState, Provider, Shared, Stored};
 use crate::ledger::{self, LedgerLine, LineEvent, SpendOutcome};
@@ -21,6 +28,10 @@ use maquette_base::history::now_ms;
 pub(super) struct Before {
     task: bool,
     over: bool,
+    /// Tripo Studio: what the finished steps cost, and the credits the
+    /// agent reported, so a later change to either is seen.
+    spent: f64,
+    credits: Option<f64>,
 }
 
 fn over(state: JobState) -> bool {
@@ -34,6 +45,8 @@ pub(super) fn before(stored: &Stored) -> Before {
     Before {
         task: stored.chain.model_task.is_some(),
         over: over(stored.job.state),
+        spent: studio_spent(stored),
+        credits: stored.job.credits,
     }
 }
 
@@ -77,6 +90,18 @@ pub(super) fn line(before: &Before, after: &Stored, at_ms: f64) -> Option<Ledger
     Some(line)
 }
 
+/// The ledger lines a change calls for: one, two for a Tripo Studio send
+/// first heard from after it was cancelled, or none.
+pub(super) fn lines(before: &Before, after: &Stored, at_ms: f64) -> Vec<LedgerLine> {
+    if after.job.provider == Provider::TripoStudio
+        && after.job.state == JobState::Cancelled
+        && before.over
+    {
+        return after_cancel(before, after, at_ms);
+    }
+    line(before, after, at_ms).into_iter().collect()
+}
+
 /// The estimate of what a Tripo Studio send that did not succeed has
 /// spent: the model once its task succeeded, the rig once that did.
 fn studio_spent(after: &Stored) -> f64 {
@@ -106,6 +131,29 @@ fn studio_spent(after: &Stored) -> f64 {
 }
 
 /// A Tripo Studio line: subscription spend, keyed by its model task.
+fn studio_base(
+    after: &Stored,
+    task: String,
+    (event, outcome): (LineEvent, SpendOutcome),
+    (estimate, credits): (Option<f64>, Option<f64>),
+    at_ms: f64,
+) -> LedgerLine {
+    let job = &after.job;
+    let mut line = LedgerLine::subscription(event, at_ms, outcome);
+    line.project.clone_from(&job.project);
+    line.job.clone_from(&job.id);
+    line.asset.clone_from(&job.asset);
+    line.asset_name.clone_from(&job.asset_name);
+    line.service = job.service;
+    line.task = Some(task);
+    line.summary = job.summary();
+    line.estimate = estimate;
+    line.credits = credits;
+    line.redo_of.clone_from(&job.redo_of);
+    line.via_agent = job.via_agent;
+    line
+}
+
 fn studio_line(before: &Before, after: &Stored, at_ms: f64) -> Option<LedgerLine> {
     let job = &after.job;
     let task = after.chain.model_task.clone()?;
@@ -143,19 +191,58 @@ fn studio_line(before: &Before, after: &Stored, at_ms: f64) -> Option<LedgerLine
     } else {
         return None;
     };
-    let mut line = LedgerLine::subscription(event, at_ms, outcome);
-    line.project.clone_from(&job.project);
-    line.job.clone_from(&job.id);
-    line.asset.clone_from(&job.asset);
-    line.asset_name.clone_from(&job.asset_name);
-    line.service = job.service;
-    line.task = Some(task);
-    line.summary = job.summary();
-    line.estimate = estimate;
-    line.credits = credits;
-    line.redo_of.clone_from(&job.redo_of);
-    line.via_agent = job.via_agent;
-    Some(line)
+    Some(studio_base(
+        after,
+        task,
+        (event, outcome),
+        (estimate, credits),
+        at_ms,
+    ))
+}
+
+fn differs(a: f64, b: f64) -> bool {
+    (a - b).abs() > 1e-9
+}
+
+/// The lines for a report that reached a Tripo Studio send already
+/// cancelled. The first word of a task that the cancel never saw writes its
+/// `sent` line and settles it at once, as cancelled with what is known to
+/// be spent. After that, a report that more finished (or that gave credits)
+/// writes the settlement again, corrected: a task Studio finished is spent.
+fn after_cancel(before: &Before, after: &Stored, at_ms: f64) -> Vec<LedgerLine> {
+    let Some(task) = after.chain.model_task.clone() else {
+        return Vec::new();
+    };
+    let job = &after.job;
+    let spent = studio_spent(after);
+    let first = !before.task;
+    let credits_changed = match (before.credits, job.credits) {
+        (Some(a), Some(b)) => differs(a, b),
+        (None, None) => false,
+        _ => true,
+    };
+    if !first && !differs(before.spent, spent) && !credits_changed {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    if first {
+        let full = job.estimate.or_else(|| job.estimate());
+        lines.push(studio_base(
+            after,
+            task.clone(),
+            (LineEvent::Sent, SpendOutcome::Pending),
+            (full, None),
+            at_ms,
+        ));
+    }
+    lines.push(studio_base(
+        after,
+        task,
+        (LineEvent::Settled, SpendOutcome::Cancelled),
+        (Some(spent), job.credits),
+        at_ms,
+    ));
+    lines
 }
 
 /// A By hand line, for sends whose card carries the site's estimate (older
@@ -219,7 +306,7 @@ fn append(shared: &Shared, line: &LedgerLine) {
 /// Appends the line a change calls for. A failed write is logged, never
 /// raised: the job itself must go on.
 pub(super) fn record(shared: &Shared, before: &Before, after: &Stored) {
-    if let Some(line) = line(before, after, now_ms()) {
+    for line in lines(before, after, now_ms()) {
         append(shared, &line);
     }
 }

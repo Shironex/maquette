@@ -1,9 +1,12 @@
 //! Tests for the fixes of the Tripo Studio merge gate: keys that belong to
 //! one send, a report after a cancel, a failure reason that is kept clean.
 
-use super::tests::{MODEL_TASK, PROJECT, World, model_done};
+use super::StudioReport;
+use super::tests::{MODEL_TASK, PROJECT, World, model_done, report};
 use crate::jobs::JobState;
+use crate::ledger::SpendOutcome;
 use crate::presets::PresetVariant;
+use crate::studio::{StudioStepKind, StudioTaskStatus};
 
 #[test]
 fn a_job_id_used_again_after_clear_gets_a_new_key() {
@@ -45,7 +48,7 @@ fn a_restart_and_a_claim_again_keep_the_keys() {
             PROJECT,
             &job.id,
             &one.claim,
-            &super::StudioReport {
+            &StudioReport {
                 task_id: MODEL_TASK.to_string(),
                 ..model_done()
             },
@@ -81,4 +84,112 @@ fn a_send_waiting_for_an_agent_shows_no_run_yet() {
     let job = world.send("stone-lantern", PresetVariant::Prop, false);
     assert_eq!(job.state, JobState::WaitingForAgent);
     assert!(job.agent.is_none(), "the nonce alone is not a run");
+}
+
+fn running() -> StudioReport {
+    report(StudioStepKind::Model, MODEL_TASK, StudioTaskStatus::Running)
+}
+
+/// A claimed send of the lantern, and its claim.
+fn claimed(world: &World) -> (String, String) {
+    let job = world.send("stone-lantern", PresetVariant::Prop, false);
+    let claim = world
+        .jobs
+        .claim_studio(PROJECT, &job.id, false)
+        .expect("claim")
+        .claim;
+    (job.id, claim)
+}
+
+#[test]
+fn a_first_report_after_the_cancel_writes_a_settled_pair() {
+    let world = World::new();
+    let (id, claim) = claimed(&world);
+    world.jobs.cancel(PROJECT, &id).expect("cancel");
+    assert!(world.spends().is_empty(), "no task was known at the cancel");
+
+    // The agent had made the task already and reports it now.
+    let next = world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &running())
+        .expect("report");
+    assert!(next.cancelled);
+    assert_eq!(next.cancel_tasks, vec![MODEL_TASK.to_string()]);
+    let spends = world.spends();
+    assert_eq!(spends.len(), 1);
+    assert_eq!(spends[0].outcome, SpendOutcome::Cancelled, "never pending");
+    assert!(spends[0].settled_at_ms.is_some());
+    assert_eq!(spends[0].credits, 0.0, "nothing finished yet");
+
+    // It finished before the cancel reached Studio: the credits are spent.
+    world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &model_done())
+        .expect("success");
+    let spends = world.spends();
+    assert_eq!(spends.len(), 1, "one send, settled again");
+    assert_eq!(spends[0].outcome, SpendOutcome::Cancelled);
+    assert_eq!(spends[0].credits, 30.0, "the finished model is spent");
+    assert!(spends[0].estimated);
+}
+
+#[test]
+fn a_success_reported_after_the_cancel_corrects_the_settlement() {
+    let world = World::new();
+    let (id, claim) = claimed(&world);
+    world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &running())
+        .expect("running");
+    world.jobs.cancel(PROJECT, &id).expect("cancel");
+    let spends = world.spends();
+    assert_eq!(spends[0].outcome, SpendOutcome::Cancelled);
+    assert_eq!(spends[0].credits, 0.0);
+
+    let done = StudioReport {
+        credits: Some(28.0),
+        ..model_done()
+    };
+    world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &done)
+        .expect("success after the cancel");
+    let spends = world.spends();
+    assert_eq!(spends.len(), 1);
+    assert_eq!(spends[0].credits, 28.0, "what Studio reported");
+    assert!(!spends[0].estimated);
+    // The same word again changes nothing.
+    world
+        .jobs
+        .report_studio(PROJECT, &id, &claim, &done)
+        .expect("again");
+    assert_eq!(world.spends().len(), 1);
+}
+
+#[test]
+fn a_cancelled_send_takes_a_report_only_from_the_agent_that_held_it() {
+    let world = World::new();
+    let (id, claim) = claimed(&world);
+    world.jobs.cancel(PROJECT, &id).expect("cancel");
+    let wrong = world
+        .jobs
+        .report_studio(PROJECT, &id, "claim-not-mine", &running());
+    let message = wrong.expect_err("not the holder").to_string();
+    assert!(message.contains("cancelled in Maquette"), "{message}");
+    assert!(world.spends().is_empty(), "nothing was written");
+    let job = world.jobs.get(PROJECT, &id).expect("job");
+    assert!(job.agent.is_some_and(|a| a.steps.is_empty()));
+    assert_eq!(job.remote_id, None);
+
+    // A send cancelled before any claim has no holder at all.
+    let other = World::new();
+    let waiting = other.send("stone-lantern", PresetVariant::Prop, false);
+    other.jobs.cancel(PROJECT, &waiting.id).expect("cancel");
+    assert!(
+        other
+            .jobs
+            .report_studio(PROJECT, &waiting.id, &claim, &running())
+            .is_err()
+    );
+    assert!(other.spends().is_empty());
 }
