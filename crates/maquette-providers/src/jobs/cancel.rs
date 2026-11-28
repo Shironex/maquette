@@ -60,6 +60,33 @@ pub(super) fn stopped(mode: CancelMode, how: Stop, stored: &Stored) -> (String, 
     (message.to_string(), refunded)
 }
 
+/// Ends the job as stopped, from the state it is in under the jobs lock.
+/// The state the cancel read earlier may be gone by now: a delivery that
+/// landed the model in the Inbox, or a failure, must not be overwritten.
+/// A Tripo Studio send an agent claimed in between is cancelled as the
+/// running send it now is.
+pub(super) fn mark_stopped(
+    stored: &mut Stored,
+    (mode, how): (CancelMode, Stop),
+    (message, refunded): (String, bool),
+) -> CoreResult<()> {
+    if !stored.job.state.is_active() {
+        return Err(CoreError::Invalid("This job is already over.".to_string()));
+    }
+    let now_mode = cancel_mode(stored);
+    let (message, refunded) = if stored.job.provider == Provider::TripoStudio && now_mode != mode {
+        stopped(now_mode, how, stored)
+    } else {
+        (message, refunded)
+    };
+    stored.job.state = JobState::Cancelled;
+    stored.chain.refunded = refunded;
+    stored.job.finished_at_ms = Some(now_ms());
+    stored.job.message = Some(message);
+    stored.job.denied = how == Stop::Deny;
+    Ok(())
+}
+
 impl ProviderJobs {
     /// Cancels the job `id` of `project` where that is still possible, and
     /// says plainly when it is not. Meshy is asked over the network, so
@@ -90,7 +117,6 @@ impl ProviderJobs {
                 .ok_or_else(|| no_job(&key.project, &key.id))?;
             (entry.stored.clone(), Arc::clone(&entry.stop))
         };
-        let deny = how == Stop::Deny;
         if how != Stop::Cancel && stored.job.state != JobState::Approval {
             return Err(CoreError::Invalid(
                 "This send is not waiting for approval.".to_string(),
@@ -124,14 +150,14 @@ impl ProviderJobs {
         let (message, refunded) = stopped(mode, how, &stored);
         self.mark_cancelled(key, true);
         stop.stop();
-        update(&self.shared, key, true, |stored| {
-            stored.job.state = JobState::Cancelled;
-            stored.chain.refunded = refunded;
-            stored.job.finished_at_ms = Some(now_ms());
-            stored.job.message = Some(message.clone());
-            stored.job.denied = deny;
-            Ok(())
-        })?;
+        let changed = update(&self.shared, key, true, |stored| {
+            mark_stopped(stored, (mode, how), (message, refunded))
+        });
+        if let Err(err) = changed {
+            // Nothing was stopped: the job moved on while the cancel waited.
+            self.mark_cancelled(key, false);
+            return Err(err);
+        }
         let job = self.job(&key.project, &key.id)?;
         if how != Stop::Cancel {
             settle::put_back(&self.shared, &job.project, &job.asset);
