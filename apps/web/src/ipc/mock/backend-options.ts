@@ -48,6 +48,8 @@ export type Args = Record<string, unknown>;
  * `?agents=drafts` has an agent's keys on the pose keys demo, unsaved.
  * `?handoff=batch` adds the veil gate props concept, six object refs made
  * from it and a By hand batch of them in mixed states.
+ * `?studio=states` adds a Tripo Studio send in every state an agent leaves
+ * it in (see `studio-fixtures.ts`).
  * `?style=board` gives Frostveil a style board (see `style-board.ts`).
  * `?inbox=redo` links the veil gate and Elsheria in the inbox to
  * the sends they came from (Meshy with a texture prompt, rigged Tripo) and
@@ -114,6 +116,8 @@ export interface BackendOptions {
   handoff?: string | null;
   /** `board`: Frostveil has a style board, and its directions say which carried it. */
   style?: string | null;
+  /** `states`: a Tripo Studio send in every state, one per asset (see `studio-fixtures.ts`). */
+  studio?: string | null;
   /** `redo`: two inbox models linked to their sends, and both keys saved; `triage` or `clear`: see triage-fixtures.ts. */
   inbox?: string | null;
   /** `named` or `unmatched`: a download for the Downloads watcher. */

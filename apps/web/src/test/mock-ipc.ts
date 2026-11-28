@@ -26,7 +26,8 @@ export async function openMockWorkspace(
   ship?: string,
   pipeline?: string,
   style?: string,
-  plans?: string
+  plans?: string,
+  studio?: string
 ) {
   const handle = createBackend({
     scenario,
@@ -48,11 +49,17 @@ export async function openMockWorkspace(
     pipeline,
     style,
     plans,
+    studio,
   });
   mockIPC((cmd, args) => handle(cmd, (args ?? {}) as Record<string, unknown>));
   const boot = await commands.appBootstrap();
   useAppStore.setState({ boot, workspace: boot.workspace, phase: 'app' });
   return handle;
+}
+
+/** The configured workspace with a Tripo Studio send in every state (`?studio=states`). */
+export function openMockStudio() {
+  return openMockWorkspace('configured', ...Array<undefined>(15).fill(undefined), 'states');
 }
 
 /** The configured workspace with Frostveil's style board (`?style=board`). */

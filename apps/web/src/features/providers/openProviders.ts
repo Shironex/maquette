@@ -2,10 +2,12 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type { ProviderJob } from '@/ipc/client';
 import { useProvidersStore } from '@/state/use-providers-store';
-import { openMockWorkspace } from '@/test/mock-ipc';
+import { openMockStudio, openMockWorkspace } from '@/test/mock-ipc';
 
-export async function openProviders(handoff?: string, inbox?: string) {
-  const handle = await openMockWorkspace('configured', undefined, handoff, inbox);
+export async function openProviders(handoff?: string, inbox?: string, studio?: 'states') {
+  const handle = studio
+    ? await openMockStudio()
+    : await openMockWorkspace('configured', undefined, handoff, inbox);
   const calls: [string, Record<string, unknown>][] = [];
   mockIPC((cmd, args) => {
     const payload = (args ?? {}) as Record<string, unknown>;

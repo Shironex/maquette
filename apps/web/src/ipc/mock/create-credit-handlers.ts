@@ -18,6 +18,7 @@ import type {
 } from '../client';
 import { clock } from '@/lib/clock';
 import type { Args } from './backend-options';
+import { studioFromPreset } from '@/state/studio-send';
 import { estimate } from './pricing';
 
 const DAY = 86_400_000;
@@ -211,6 +212,41 @@ const OUTCOME: Partial<Record<ProviderJob['state'], SpendOutcome>> = {
   cancelled: 'refunded',
 };
 
+const STUDIO_OUTCOME: Partial<Record<ProviderJob['state'], SpendOutcome>> = {
+  running: 'pending',
+  inbox: 'succeeded',
+  accepted: 'succeeded',
+  failed: 'failed',
+  cancelled: 'cancelled',
+};
+
+/** A Tripo Studio send as the ledger lists it: subscription spend, from the first task on. */
+function fromStudio(job: ProviderJob): Spend | null {
+  const first = job.agent?.steps[0];
+  const outcome = STUDIO_OUTCOME[job.state];
+  if (job.provider !== 'tripo-studio' || !first || !outcome) return null;
+  const model = job.tripoStudio?.model;
+  const sent = job.startedAtMs ?? job.createdAtMs ?? clock.nowMs();
+  const reported = job.agent?.steps.reduce((sum, s) => sum + (s.credits ?? 0), 0) ?? 0;
+  return {
+    project: job.project,
+    job: job.id,
+    asset: job.asset,
+    assetName: job.assetName,
+    service: 'tripo',
+    task: first.taskId,
+    summary: `Tripo Studio (agent), ${model?.startsWith('Nexus') ? 'Smart Mesh' : 'HD model'}, ${job.images.length} image`,
+    sentAtMs: sent,
+    settledAtMs: outcome === 'pending' ? null : (job.finishedAtMs ?? sent),
+    credits: outcome === 'failed' ? 0 : reported > 0 ? reported : (job.estimate ?? 0),
+    estimated: reported === 0 && outcome !== 'failed',
+    outcome,
+    redoOf: job.redoOf ?? null,
+    viaAgent: job.viaAgent,
+    source: 'subscription',
+  };
+}
+
 /** A live send as the ledger lists it, once a provider task exists for it. */
 function fromJob(job: ProviderJob): Spend | null {
   const outcome = OUTCOME[job.state];
@@ -261,11 +297,15 @@ export function createCreditHandlers({
 
   const sendEstimate = (req: SendRequest): number | null => {
     const presets = config().providers;
+    const tripo = req.tripo ?? presets.tripo[req.variant];
     return estimate(
       req.provider,
       req.variant,
-      req.tripo ?? presets.tripo[req.variant],
-      req.meshy ?? presets.meshy[req.variant]
+      tripo,
+      req.meshy ?? presets.meshy[req.variant],
+      req.provider === 'tripo-studio'
+        ? (req.tripoStudio ?? studioFromPreset(tripo, req.variant))
+        : null
     );
   };
 
@@ -286,13 +326,18 @@ export function createCreditHandlers({
           images: item.images,
           tripo: preset(item.tripo, req.tripoCharacter, req.tripoProp),
           meshy: preset(item.meshy, req.meshyCharacter, req.meshyProp),
+          tripoStudio: preset(
+            item.tripoStudio ?? null,
+            req.tripoStudioCharacter ?? null,
+            req.tripoStudioProp ?? null
+          ),
         });
         return sum + (each ?? 0);
       }, 0);
     },
     credits_ledger: (): Ledger => {
       const live = jobs()
-        .map(j => fromJob(j) ?? fromHandoff(j))
+        .map(j => fromStudio(j) ?? fromJob(j) ?? fromHandoff(j))
         .filter((s): s is Spend => s !== null);
       const spends = [...live, ...saved].sort((a, b) => (b.sentAtMs ?? 0) - (a.sentAtMs ?? 0));
       return { spends, images: [], skipped: history ? 1 : 0 };
