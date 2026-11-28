@@ -151,3 +151,29 @@ fn a_studio_send_claimed_during_the_cancel_is_cancelled_as_a_running_one() {
         "{message}"
     );
 }
+
+#[test]
+fn a_deny_or_withdraw_that_lost_the_race_to_an_approve_leaves_the_send_alone() {
+    let say = || ("Nothing was spent.".to_string(), false);
+    for how in [Stop::Deny, Stop::Withdraw] {
+        // Released by an Approve (and picked up) while the stop waited.
+        let mut running = meshy_job("running", json!({}));
+        let err = mark_stopped(&mut running, (CancelMode::Free, how), say())
+            .expect_err("a released send is not denied");
+        assert!(
+            err.to_string().contains("not waiting for approval"),
+            "{how:?}: {err}"
+        );
+        assert_eq!(running.job.state, JobState::Running, "{how:?}");
+
+        // Still waiting for approval: it is stopped.
+        let mut waiting = meshy_job("approval", json!({}));
+        mark_stopped(&mut waiting, (CancelMode::Free, how), say()).expect("stopped");
+        assert_eq!(waiting.job.state, JobState::Cancelled, "{how:?}");
+        assert_eq!(waiting.job.denied, how == Stop::Deny, "{how:?}");
+    }
+    // A Cancel still ends a running job.
+    let mut running = meshy_job("running", json!({}));
+    mark_stopped(&mut running, (CancelMode::Free, Stop::Cancel), say()).expect("cancelled");
+    assert_eq!(running.job.state, JobState::Cancelled);
+}

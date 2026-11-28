@@ -73,6 +73,14 @@ pub(super) fn mark_stopped(
     if !stored.job.state.is_active() {
         return Err(CoreError::Invalid("This job is already over.".to_string()));
     }
+    // A Deny or a Withdraw is only for a send still waiting for approval:
+    // one an Approve released in between is running, and "nothing was
+    // spent" would be false of it.
+    if how != Stop::Cancel && stored.job.state != JobState::Approval {
+        return Err(CoreError::Invalid(
+            "This send is not waiting for approval any more.".to_string(),
+        ));
+    }
     let now_mode = cancel_mode(stored);
     let (message, refunded) = if stored.job.provider == Provider::TripoStudio && now_mode != mode {
         stopped(now_mode, how, stored)
