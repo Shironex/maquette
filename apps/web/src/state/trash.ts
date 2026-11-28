@@ -11,7 +11,12 @@ import { counted } from '@/lib/format';
 /** The most assets one remove takes; the core says the same. */
 export const MAX_REMOVE = 50;
 
-const STOPS: readonly ProviderJob['state'][] = ['approval', 'queued', 'waiting'];
+const STOPS: readonly ProviderJob['state'][] = [
+  'approval',
+  'queued',
+  'waiting',
+  'waiting-for-agent',
+];
 
 export interface RemovePlan {
   /** Sends waiting for a model, which the remove stops. */
@@ -37,6 +42,7 @@ export function assetsLabel(assets: readonly { name: string }[]): string {
 /** What a stopped send was waiting for, in a few words. */
 export function stopLabel(job: ProviderJob): string {
   if (job.state === 'waiting') return 'waiting for your model, made by hand';
+  if (job.state === 'waiting-for-agent') return 'waiting for an agent to make it in Tripo Studio';
   if (job.state === 'approval')
     return `waiting for approval to send to ${PROVIDER_LABEL[job.provider]}`;
   return `queued for ${PROVIDER_LABEL[job.provider]}, nothing sent yet`;

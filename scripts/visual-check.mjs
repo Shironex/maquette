@@ -71,13 +71,15 @@
  * (scripts/visual-check/minsize.mjs) the screens at the minimum window size, and the
  * firstrun set (scripts/visual-check/first-run.mjs) the Next step strip, the Blender
  * missing screen and the first run card at both sizes, and the groups set
- * (scripts/visual-check/tool-groups.mjs) Settings > Agents' tool groups at both sizes. It renders
+ * (scripts/visual-check/tool-groups.mjs) Settings > Agents' tool groups at both sizes, and the studio set
+ * (scripts/visual-check/studio.mjs) Tripo Studio (agent): the send form, the batch panel, the
+ * Board and Sends with a send in every state, Credits and the Settings note. It renders
  * pages to files and never captures the screen.
  *
  *   PLAYWRIGHT=/path/to/playwright/index.mjs OUT_DIR=/tmp/shots pnpm visual
  *
  * ONLY=handoff, ONLY=scene, ONLY=ux, ONLY=material, ONLY=redo, ONLY=byhand, ONLY=built, ONLY=motion,
- * ONLY=posekeys, ONLY=grips, ONLY=recipereview, ONLY=timeline, ONLY=plan, ONLY=projects, ONLY=paths, ONLY=pipeline, ONLY=page, ONLY=game, ONLY=library, ONLY=animations, ONLY=board, ONLY=compare, ONLY=sync, ONLY=ship, ONLY=about, ONLY=style, ONLY=refs, ONLY=parts, ONLY=renders, ONLY=codex, ONLY=images, ONLY=fixes, ONLY=avatar, ONLY=rig, ONLY=sheets, ONLY=minsize, ONLY=firstrun, ONLY=groups or ONLY=size
+ * ONLY=posekeys, ONLY=grips, ONLY=recipereview, ONLY=timeline, ONLY=plan, ONLY=projects, ONLY=paths, ONLY=pipeline, ONLY=page, ONLY=game, ONLY=library, ONLY=animations, ONLY=board, ONLY=compare, ONLY=sync, ONLY=ship, ONLY=about, ONLY=style, ONLY=refs, ONLY=parts, ONLY=renders, ONLY=codex, ONLY=images, ONLY=fixes, ONLY=avatar, ONLY=rig, ONLY=sheets, ONLY=minsize, ONLY=firstrun, ONLY=groups, ONLY=studio or ONLY=size
  * renders that set alone (size holds the Board list and the real size and fix-ups), ONLY=guards the questions asked before work is dropped; PORT
  * picks the dev server port.
  *
@@ -118,6 +120,7 @@ import { syncShots } from './visual-check/sync.mjs';
 import { timelineShots } from './visual-check/timeline.mjs';
 import { planShots } from './visual-check/plan.mjs';
 import { toolGroupsShots } from './visual-check/tool-groups.mjs';
+import { studioShots } from './visual-check/studio.mjs';
 import { projectsShots } from './visual-check/projects.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -272,7 +275,7 @@ async function handoffShots() {
   await batch.waitFor();
   await batch
     .getByRole('group', { name: 'Provider' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await board.waitForTimeout(300);
   await shot(board, 'batch-tripo');
@@ -666,7 +669,7 @@ async function coreShots() {
   await providers.getByRole('button', { name: 'By hand' }).click();
   await board
     .getByRole('group', { name: 'Settings card for' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await shot(board, 'send-by-hand');
   await board.getByRole('button', { name: 'Write the handoff folder' }).click();
@@ -1165,6 +1168,8 @@ try {
   if (!only || only === 'firstrun') await firstRunShots({ open, shot });
   await settle();
   if (!only || only === 'groups') await toolGroupsShots({ open, shot });
+  await settle();
+  if (!only || only === 'studio') await studioShots({ open, shot, hoverTip });
   await settle();
 } finally {
   await browser.close();

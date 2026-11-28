@@ -16,6 +16,7 @@ import {
 } from '@/state/providers';
 import { byHandTripo, sendRequest } from '@/state/providers-store-helpers';
 import { studioSummary } from '@/state/studio';
+import { studioProblem, studioSettingsSummary } from '@/state/studio-send';
 import { redoLine } from '@/state/redo';
 import { useAppStore } from '@/state/use-app-store';
 import { useProvidersStore } from '@/state/use-providers-store';
@@ -35,8 +36,10 @@ export function useSendForm(options: SendOptions, draft: SendDraft) {
   const setView = useAppStore(s => s.setView);
   const catalog = useCatalog();
   const service = draft.service;
-  const problem =
-    service === 'tripo'
+  const agent = draft.provider === 'tripo-studio';
+  const problem = agent
+    ? studioProblem(draft.tripoStudio)
+    : service === 'tripo'
       ? tripoProblem(draft.tripo, catalog.tripoModels)
       : meshyProblem(draft.meshy, catalog.meshyModels);
   const blocker = sendBlocker(
@@ -46,13 +49,20 @@ export function useSendForm(options: SendOptions, draft: SendDraft) {
     problem ?? promptProblem(service, draft.prompt)
   );
   const studio = byHandTripo(draft);
-  const multiView = service === 'tripo' ? draft.tripo.multiView : draft.meshy.multiView;
-  const smart = service === 'meshy' && isSmartTopology(draft.meshy.aiModel);
-  const summary = studio
-    ? studioSummary(draft.tripo, draft.studio, catalog.tripoModels)
+  // A Studio send takes the views as they are: front plus another goes to multiview.
+  const multiView = agent
+    ? true
     : service === 'tripo'
-      ? tripoSummary(draft.tripo, catalog.tripoModels)
-      : meshySummary(draft.meshy, catalog.meshyModels);
+      ? draft.tripo.multiView
+      : draft.meshy.multiView;
+  const smart = service === 'meshy' && isSmartTopology(draft.meshy.aiModel);
+  const summary = agent
+    ? studioSettingsSummary(draft.tripoStudio)
+    : studio
+      ? studioSummary(draft.tripo, draft.studio, catalog.tripoModels)
+      : service === 'tripo'
+        ? tripoSummary(draft.tripo, catalog.tripoModels)
+        : meshySummary(draft.meshy, catalog.meshyModels);
   const key = keys.find(k => k.service === draft.provider);
   const earlier = sortJobs(allJobs.filter(j => j.asset === options.asset.id)).slice(0, 4);
   const redo = useProvidersStore(s => s.panel?.redo ?? null);
@@ -80,6 +90,7 @@ export function useSendForm(options: SendOptions, draft: SendDraft) {
     label,
     redo: redo ? { line: redoLine(redo), name: redo.assetName } : null,
     studio,
+    agent,
   };
 }
 

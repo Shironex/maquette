@@ -2,7 +2,8 @@
 //! checks run on (counts, textures, the rig and two geometry heuristics),
 //! a model's parts and what in it moves (rig, clips and parts), its VRM
 //! readiness and a VRM 1.0 writer, texture sizes from image headers, the
-//! matrix math they share,
+//! matrix math they share, a pure Rust meshopt decoder that unpacks
+//! compressed GLB models into plain ones,
 //! and small generated fixture models with known flaws. It is pure logic on
 //! bytes and uses only the maquette-base crate.
 
@@ -11,8 +12,10 @@ pub mod extras;
 pub mod fixture;
 pub mod images;
 pub mod math;
+pub mod meshopt;
 pub mod motion;
 pub mod parts;
+mod positions;
 pub mod vrm;
 
 /// Registers this crate's IPC types (the GLB report the inbox shows, with

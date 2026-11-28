@@ -5,6 +5,7 @@
 
 mod builder;
 mod humanoid;
+mod packed;
 mod signpost;
 mod skeleton;
 
@@ -12,6 +13,9 @@ use serde_json::{Value, json};
 
 use builder::{Builder, Mesh};
 pub use humanoid::{HumanoidSpec, Naming, SHOULDER_TAIL_ROWS, SkinFlaw, WeightFormat, humanoid};
+pub use packed::meshopt_packed;
+#[cfg(test)]
+pub(crate) use packed::packed_model;
 pub use signpost::{
     PALE_COLOURS, SIGNPOST_FRONT, SIGNPOST_RIGHT, SIGNPOST_TOP, pale_prop, ref_card, signpost,
 };

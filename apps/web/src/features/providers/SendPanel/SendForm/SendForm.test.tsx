@@ -95,6 +95,41 @@ describe('the Send to 3D form', () => {
     expect(job?.card?.rows.find(r => r.label === 'Tab')?.value).toBe('Smart Mesh (P2.0)');
   });
 
+  it('offers Tripo Studio (agent) with its own settings, a subscription estimate and no key', async () => {
+    await openForm('veil-gate');
+    useProvidersStore.setState({ keys: [] });
+    useProvidersStore.getState().setDraft({ provider: 'tripo-studio' });
+    const { options, draft } = useProvidersStore.getState().panel!;
+    const { unmount, container } = render(<SendForm options={options!} draft={draft!} />);
+    const form = within(container);
+    expect(form.getByRole('button', { name: 'Tripo Studio (agent)' })).toBeInTheDocument();
+    expect(form.queryByRole('button', { name: 'Open Settings' })).toBeNull();
+    expect(form.getByText(/Paid from your Tripo Studio subscription/)).toBeInTheDocument();
+    expect(form.getByText(/maquette-tripo-studio-round skill/)).toBeInTheDocument();
+    expect(form.getByRole('combobox', { name: 'Studio model' })).toHaveValue('v3.1-20260211');
+    expect(form.queryByRole('switch', { name: 'Multi-view' })).toBeNull();
+    expect(await form.findByText(/Studio subscription$/)).toHaveTextContent(/^About \d+ credits/);
+    expect(form.getByRole('button', { name: 'Send to Tripo Studio' })).toBeEnabled();
+    await userEvent.selectOptions(
+      form.getByRole('combobox', { name: 'Studio model' }),
+      'Smart Mesh P1'
+    );
+    expect(useProvidersStore.getState().panel!.draft!.tripoStudio).toMatchObject({
+      model: 'Nexus-v1.0-20260214',
+      quad: false,
+    });
+    unmount();
+    await useProvidersStore.getState().send();
+    const sent = useProvidersStore
+      .getState()
+      .jobs.find(j => j.provider === 'tripo-studio' && j.asset === 'veil-gate');
+    expect(sent).toMatchObject({
+      state: 'waiting-for-agent',
+      cancel: 'free',
+      tripoStudio: { model: 'Nexus-v1.0-20260214' },
+    });
+  });
+
   it('warns about weak refs before the send, counts them and leaves an image out', async () => {
     await openMockRefs();
     await useProvidersStore.getState().openPanel('frostveil', 'guardian-statues');

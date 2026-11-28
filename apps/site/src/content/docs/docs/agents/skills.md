@@ -1,6 +1,6 @@
 ---
 title: Agent skills
-description: Eight skills that teach Claude Code and Codex the Maquette workflows, from concept rounds and by hand sends to character rig fixes, VRM avatars, game export, planning canvases, animation recipes and built rebuilds. Install them from the repo.
+description: Nine skills that teach Claude Code and Codex the Maquette workflows, from concept rounds and by hand sends to character rig fixes, VRM avatars, game export, planning canvases, animation recipes and built rebuilds. Install them from the repo.
 sidebar:
   label: Agent skills
 ---
@@ -9,16 +9,17 @@ The [MCP tools](/docs/agents/mcp-tools/) let an agent act. The skills tell it ho
 
 ## The skills
 
-| Skill                       | Use it to                                                                                                                                                                                                                                     |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maquette-lab-round`        | Run a concept art round: read the Codex usage and image backend, set the style board, start a direction per asset, let you pick, make object refs and the missing views, clean backgrounds.                                                   |
-| `maquette-by-hand-round`    | Write By hand handoffs for Tripo or Meshy, then land the downloads: match them by picture, attach, read the inbox checks, accept (one by one or many), compare two versions, make render pictures, add to the library, redo a bad generation. |
-| `maquette-character-rig`    | Take a rigged character from its rig check to a clean v2, through the rig doctor first: pose test, fix skin weights per island, verify, add the file as the next version, bake clips.                                                         |
-| `maquette-game-export`      | Set up a game project, import its models, set budgets and export, plan and run the pipeline, wait for your approval at Ship and check the files in the repo, or write an export pack for another engine.                                      |
-| `maquette-avatar-vrm`       | Early: turn a rigged character's rest pose into the VRM T-pose facing +Z on a copy, and judge the before and after pose sheets with you.                                                                                                      |
-| `maquette-plan-canvas`      | Plan beside you on a canvas in the Plan view: read it and its change log, add notes and links near the right node under its own name, tidy them, and undo its own run.                                                                        |
-| `maquette-animation-recipe` | Change a clip without redrawing it: start a recipe from a starter, the library, a clip or the rest pose, fill its changes and blanks, bake it, read the review numbers, then ask you to add it as a version or save it to the recipe library. |
-| `maquette-built-rebuild`    | Rebuild a generated model as a built asset: read its ref, size and facing, write the script at real size in the project's palette, run at least three render, critique and fix rounds, swap it in place and stop before Ship.                 |
+| Skill                         | Use it to                                                                                                                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maquette-lab-round`          | Run a concept art round: read the Codex usage and image backend, set the style board, start a direction per asset, let you pick, make object refs and the missing views, clean backgrounds.                                                                               |
+| `maquette-by-hand-round`      | Write By hand handoffs for Tripo or Meshy, then land the downloads: match them by picture, attach, read the inbox checks, accept (one by one or many), compare two versions, make render pictures, add to the library, redo a bad generation.                             |
+| `maquette-tripo-studio-round` | Run Tripo Studio sends with the Tripo Studio MCP: list and claim them, upload the refs, make the model, rig and retarget a character with one idempotency key per step, recover a lost task by its key, then deliver the GLB to the inbox or fail the send with a reason. |
+| `maquette-character-rig`      | Take a rigged character from its rig check to a clean v2, through the rig doctor first: pose test, fix skin weights per island, verify, add the file as the next version, bake clips.                                                                                     |
+| `maquette-game-export`        | Set up a game project, import its models, set budgets and export, plan and run the pipeline, wait for your approval at Ship and check the files in the repo, or write an export pack for another engine.                                                                  |
+| `maquette-avatar-vrm`         | Early: turn a rigged character's rest pose into the VRM T-pose facing +Z on a copy, and judge the before and after pose sheets with you.                                                                                                                                  |
+| `maquette-plan-canvas`        | Plan beside you on a canvas in the Plan view: read it and its change log, add notes and links near the right node under its own name, tidy them, and undo its own run.                                                                                                    |
+| `maquette-animation-recipe`   | Change a clip without redrawing it: start a recipe from a starter, the library, a clip or the rest pose, fill its changes and blanks, bake it, read the review numbers, then ask you to add it as a version or save it to the recipe library.                             |
+| `maquette-built-rebuild`      | Rebuild a generated model as a built asset: read its ref, size and facing, write the script at real size in the project's palette, run at least three render, critique and fix rounds, swap it in place and stop before Ship.                                             |
 
 The rig skill carries headless Blender scripts (a humanoid set and a creature set with an example config), and the avatar skill the rest pose script Maquette itself runs. Everything else is instructions.
 
@@ -37,6 +38,12 @@ You pick the concepts in the Lab; the agent only presents them and waits. If the
 Prompt: "Write By hand handoffs for the five waiting props, then match what I download and show me the inbox checks."
 
 By hand handoffs write folders and spend nothing. A send that goes to Tripo or Meshy through the API waits for you to Approve the credits in the app, and the agent never sends it again while it waits. Matching a download is done by looking at its picture next to the waiting sends, and you confirm any look-alike in the New downloads dialog. Accepting a model into the project is a tool call the agent makes after it reads the checks and tells you what failed.
+
+### `maquette-tripo-studio-round`
+
+Prompt: "Run the Tripo Studio sends that are waiting, a few at a time, and tell me what landed."
+
+A Tripo Studio send spends your Tripo Studio subscription credits, so a send the agent asks for waits for you to Approve it in the app first; one you send from the app is already approved. The agent then needs the Tripo Studio MCP connected. It never resubmits a task with a new key: a lost task is recovered by its key, so nothing is paid twice, and Cancel in the app reaches it on its next report. The model lands in the Inbox for you to accept.
 
 ### `maquette-character-rig`
 

@@ -93,7 +93,8 @@ export function useBatchWarnings(draft: BatchDraft) {
       asset: i.asset,
       images: i.images,
       multiView:
-        draft.service === 'tripo' ? itemTripo(draft, i).multiView : itemMeshy(draft, i).multiView,
+        draft.provider === 'tripo-studio' ||
+        (draft.service === 'tripo' ? itemTripo(draft, i).multiView : itemMeshy(draft, i).multiView),
     }));
   const lists = useRefWarnings(project, items);
   const split = items.map((i, n) => [i.asset, splitModelNote(lists?.[n] ?? [])] as const);

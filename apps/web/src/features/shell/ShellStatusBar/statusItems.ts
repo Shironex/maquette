@@ -159,16 +159,19 @@ function runItems(latest: RunRecord | undefined, now: number): StatusBarItem[] {
 function sendItems(sends: readonly ProviderJob[]): StatusBarItem[] {
   const sending = sends.filter(j => j.state === 'running' || j.state === 'queued').length;
   const handWaiting = waitingAssetCount(sends.filter(j => j.state === 'waiting'));
+  const agentWaiting = sends.filter(j => j.state === 'waiting-for-agent').length;
   const sendParts = [
     sending ? `${sending} ${sending === 1 ? 'model' : 'models'} on the way` : null,
     handWaiting ? `${handWaiting} by hand` : null,
+    agentWaiting ? `${agentWaiting} waiting for an agent` : null,
   ].filter(Boolean);
   if (!sendParts.length) return [];
-  return [
-    sending
-      ? { label: sendParts.join(', '), dot: 'running' }
-      : { label: `${handWaiting} waiting for your model`, icon: 'hand-pointing' },
-  ];
+  if (sending) return [{ label: sendParts.join(', '), dot: 'running' }];
+  const waits = [
+    handWaiting ? `${handWaiting} waiting for your model` : null,
+    agentWaiting ? `${agentWaiting} waiting for an agent` : null,
+  ].filter(Boolean);
+  return [{ label: waits.join(', '), icon: handWaiting ? 'hand-pointing' : 'robot' }];
 }
 
 function pageItem(server: ServerStatus | null | undefined): StatusBarItem | null {

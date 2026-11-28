@@ -81,6 +81,7 @@ fn retry_request(job: &ProviderJob) -> SendRequest {
         prompt: job.prompt.clone(),
         redo_of: None,
         studio: studio_of(job),
+        tripo_studio: job.tripo_studio.clone(),
     }
 }
 
@@ -129,6 +130,7 @@ fn retry_batch(jobs: &[ProviderJob]) -> Result<BatchRequest, ToolError> {
                 prompt: job.prompt.clone(),
                 redo_of: None,
                 studio: studio_of(job),
+                tripo_studio: job.tripo_studio.clone(),
             })
             .collect(),
         tripo_prop: None,
@@ -136,6 +138,8 @@ fn retry_batch(jobs: &[ProviderJob]) -> Result<BatchRequest, ToolError> {
         meshy_prop: None,
         meshy_character: None,
         studio: None,
+        tripo_studio_prop: None,
+        tripo_studio_character: None,
     })
 }
 

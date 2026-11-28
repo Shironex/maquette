@@ -63,6 +63,8 @@ fn job(id: &str, asset_name: &str, created_at_ms: f64) -> ProviderJob {
         studio: None,
         retexture: None,
         denied: false,
+        tripo_studio: None,
+        agent: None,
     }
 }
 

@@ -45,13 +45,14 @@ start_page_preview runs the site repo's dev command here; only a repo a person s
 
 SKILLS (Maquette plugin, if your client has it)
 maquette-lab-round: concepts to clean refs.
-maquette-by-hand-round: models from a provider's site, no API credits.
+maquette-by-hand-round: site models, no API credits.
+maquette-tripo-studio-round: Tripo Studio sends.
 maquette-character-rig: rig and animate a character.
 maquette-animation-recipe: animation recipes.
-maquette-avatar-vrm: a character as a VRM avatar.
+maquette-avatar-vrm: VRM avatars.
 maquette-game-export: models into a game repo.
-maquette-built-rebuild: a model remade as a built asset.
-maquette-plan-canvas: planning canvases.";
+maquette-built-rebuild: a model remade as built.
+maquette-plan-canvas: canvases.";
 
 #[cfg(test)]
 mod tests {

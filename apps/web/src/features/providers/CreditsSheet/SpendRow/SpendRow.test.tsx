@@ -68,4 +68,25 @@ describe('a spend row', () => {
       expect.stringContaining('The system reported the Maquette window was not focused')
     );
   });
+
+  it('labels a Tripo Studio send as subscription spend by an agent', () => {
+    render(
+      <ul>
+        <SpendRow
+          spend={{
+            ...spend,
+            service: 'tripo',
+            summary: 'Tripo Studio (agent), HD model, 1 image',
+            redoOf: null,
+            source: 'subscription',
+          }}
+          now={NOW}
+          project="Frostveil"
+        />
+      </ul>
+    );
+    const row = screen.getByRole('listitem');
+    expect(row).toHaveTextContent('Frostveil · Tripo Studio · by an agent');
+    expect(row).toHaveTextContent('Running');
+  });
 });

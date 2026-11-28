@@ -14,6 +14,7 @@ import type {
   ModelOption,
   StudioSettings,
   TripoPreset,
+  TripoStudioSettings,
 } from '@/ipc/client';
 import {
   meshyChanges,
@@ -23,8 +24,15 @@ import {
   tripoProblem,
   tripoSummary,
 } from './provider-presets';
-import { PROVIDER_LABEL, SERVICE_LABEL, promptFor, promptProblem } from './providers';
+import { PROVIDER_LABEL, SERVICE_LABEL, needsKey, promptFor, promptProblem } from './providers';
 import { studioChanges, studioDefaults, studioSummary } from './studio';
+import {
+  normalizeStudio,
+  studioChangeWords,
+  studioDefaultsFor,
+  studioProblem,
+  studioSettingsSummary,
+} from './studio-send';
 
 /** The most assets one batch takes; the core says the same. */
 export const MAX_BATCH = 24;
@@ -69,6 +77,8 @@ export interface BatchItemDraft {
   meshy: Partial<MeshyPreset>;
   /** By hand on Tripo: the Studio tab or rig this asset changes. */
   studio: Partial<StudioSettings>;
+  /** Tripo Studio (agent): the fields this asset changes. */
+  tripoStudio: Partial<TripoStudioSettings>;
   /** Meshy only: text that guides this asset's texture. */
   prompt?: string;
   /** A redo from the Inbox: the earlier send of this asset. */
@@ -83,6 +93,8 @@ export interface BatchDraft {
   meshy: Record<PresetVariant, MeshyPreset>;
   /** By hand on Tripo: the Studio tab and rig per kind. */
   studio: Record<PresetVariant, StudioSettings>;
+  /** Tripo Studio (agent): the settings per kind. */
+  tripoStudio: Record<PresetVariant, TripoStudioSettings>;
 }
 
 /** The Studio settings of each kind, from its preset. */
@@ -96,6 +108,11 @@ export function studioFor(tripo: Record<PresetVariant, TripoPreset>) {
 /** True for a By hand batch on Tripo, the one that takes Studio settings. */
 export function studioBatch(draft: Pick<BatchDraft, 'provider' | 'service'>): boolean {
   return draft.provider === 'by-hand' && draft.service === 'tripo';
+}
+
+/** True for a Tripo Studio (agent) batch. */
+export function agentBatch(draft: Pick<BatchDraft, 'provider'>): boolean {
+  return draft.provider === 'tripo-studio';
 }
 
 /** A draft from the batch options and the saved presets. */
@@ -117,10 +134,12 @@ export function batchDraft(
       tripo: {},
       meshy: {},
       studio: {},
+      tripoStudio: {},
     })),
     tripo: structuredClone(tripo),
     meshy: structuredClone(meshy),
     studio: studioFor(tripo),
+    tripoStudio: studioDefaultsFor(tripo),
   };
 }
 
@@ -153,6 +172,17 @@ export function itemStudio(draft: BatchDraft, item: BatchItemDraft): StudioSetti
   return { ...draft.studio[item.variant], ...item.studio };
 }
 
+/** The Tripo Studio settings one asset goes with, held to Studio's rules for its kind. */
+export function itemTripoStudio(draft: BatchDraft, item: BatchItemDraft): TripoStudioSettings {
+  return normalizeStudio({ ...draft.tripoStudio[item.variant], ...item.tripoStudio }, item.variant);
+}
+
+/** What an asset changes of the batch's Studio settings once the rules of its model are applied. */
+function studioChangesOf(draft: BatchDraft, item: BatchItemDraft): Partial<TripoStudioSettings> {
+  const base = normalizeStudio(draft.tripoStudio[item.variant], item.variant);
+  return presetChanges(base, itemTripoStudio(draft, item));
+}
+
 /**
  * The fields an asset really changes: the stored ones that still differ
  * from the batch preset. A field the batch has since moved to the same
@@ -164,6 +194,10 @@ export function itemChanges<T extends object>(base: T, stored: Partial<T>): Part
 
 /** The fields the asset changes for the draft's service. */
 function itemOwn(draft: BatchDraft, item: BatchItemDraft): string[] {
+  // The Studio fields stand in for the Tripo preset ones, which this send does not show.
+  if (agentBatch(draft)) {
+    return Object.keys(studioChangesOf(draft, item));
+  }
   if (draft.service !== 'tripo')
     return Object.keys(itemChanges(draft.meshy[item.variant], item.meshy));
   const studio = studioBatch(draft) ? itemChanges(draft.studio[item.variant], item.studio) : {};
@@ -182,6 +216,7 @@ export function pruneItems(draft: BatchDraft): BatchDraft {
       tripo: itemChanges(draft.tripo[item.variant], item.tripo),
       meshy: itemChanges(draft.meshy[item.variant], item.meshy),
       studio: itemChanges(draft.studio[item.variant], item.studio),
+      tripoStudio: itemChanges(draft.tripoStudio[item.variant], item.tripoStudio),
     })),
   };
 }
@@ -197,6 +232,9 @@ export function itemDiff(
   item: BatchItemDraft,
   catalog: Pick<Catalog, 'tripoModels' | 'meshyModels'>
 ): string {
+  if (agentBatch(draft)) {
+    return studioChangeWords(studioChangesOf(draft, item), itemTripoStudio(draft, item)).join(', ');
+  }
   const studio = studioBatch(draft)
     ? studioChanges(itemChanges(draft.studio[item.variant], item.studio))
     : [];
@@ -222,9 +260,11 @@ export function batchProblem(draft: BatchDraft, catalog: Catalog): string | null
   const tripo = draft.service === 'tripo';
   for (const item of draft.items) {
     const custom = isCustom(draft, item);
-    const problem = tripo
-      ? tripoProblem(itemTripo(draft, item), catalog.tripoModels)
-      : meshyProblem(itemMeshy(draft, item), catalog.meshyModels);
+    const problem = agentBatch(draft)
+      ? studioProblem(itemTripoStudio(draft, item))
+      : tripo
+        ? tripoProblem(itemTripo(draft, item), catalog.tripoModels)
+        : meshyProblem(itemMeshy(draft, item), catalog.meshyModels);
     if (problem) return custom ? `${item.name}: ${problem}` : problem;
     const prompt = promptProblem(draft.service, item.prompt);
     if (prompt) return `${item.name}: ${prompt}`;
@@ -243,11 +283,13 @@ export function batchLines(draft: BatchDraft, catalog: Catalog): string[] {
   }).map(
     v =>
       `${label[v]}: ${
-        studioBatch(draft)
-          ? studioSummary(draft.tripo[v], draft.studio[v], catalog.tripoModels)
-          : draft.service === 'tripo'
-            ? tripoSummary(draft.tripo[v], catalog.tripoModels)
-            : meshySummary(draft.meshy[v], catalog.meshyModels)
+        agentBatch(draft)
+          ? studioSettingsSummary(draft.tripoStudio[v])
+          : studioBatch(draft)
+            ? studioSummary(draft.tripo[v], draft.studio[v], catalog.tripoModels)
+            : draft.service === 'tripo'
+              ? tripoSummary(draft.tripo[v], catalog.tripoModels)
+              : meshySummary(draft.meshy[v], catalog.meshyModels)
       }`
   );
   const own = draft.items
@@ -259,6 +301,7 @@ export function batchLines(draft: BatchDraft, catalog: Catalog): string[] {
 export function batchRequest(project: string, draft: BatchDraft): BatchRequest {
   const used = variantsUsed(draft);
   const tripo = draft.service === 'tripo';
+  const agent = agentBatch(draft);
   const pick = <T>(on: boolean, variant: PresetVariant, preset: T): T | null =>
     on && used.includes(variant) ? preset : null;
   return {
@@ -276,12 +319,19 @@ export function batchRequest(project: string, draft: BatchDraft): BatchRequest {
         prompt: promptFor(draft.service, i.prompt),
         redoOf: i.redoOf ?? null,
         studio: studioBatch(draft) ? itemStudio(draft, i) : null,
+        tripoStudio: own && agent ? itemTripoStudio(draft, i) : null,
       };
     }),
     tripoProp: pick(tripo, 'prop', draft.tripo.prop),
     tripoCharacter: pick(tripo, 'character', draft.tripo.character),
     meshyProp: pick(!tripo, 'prop', draft.meshy.prop),
     meshyCharacter: pick(!tripo, 'character', draft.meshy.character),
+    tripoStudioProp: pick(agent, 'prop', normalizeStudio(draft.tripoStudio.prop, 'prop')),
+    tripoStudioCharacter: pick(
+      agent,
+      'character',
+      normalizeStudio(draft.tripoStudio.character, 'character')
+    ),
   };
 }
 
@@ -295,7 +345,7 @@ export function batchBlocker(
   if (draft.items.length > MAX_BATCH) return `A batch takes at most ${MAX_BATCH} assets.`;
   const bare = draft.items.find(i => i.images.length === 0);
   if (bare) return `${bare.name} has no refs yet. Send a pick to Refs first.`;
-  if (draft.provider !== 'by-hand' && !keys.find(k => k.service === draft.provider)?.saved)
+  if (needsKey(draft.provider) && !keys.find(k => k.service === draft.provider)?.saved)
     return `Add a ${PROVIDER_LABEL[draft.provider]} API key in Settings > 3D providers first.`;
   return problem;
 }

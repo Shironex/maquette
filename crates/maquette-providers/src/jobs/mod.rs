@@ -10,12 +10,15 @@
 //! A job is named by its project and its id ([`JobKey`]): ids are numbered
 //! per project (see [`ids`]), so every call that means one job takes both.
 
+mod agent;
 mod cancel;
 mod credits;
 mod ids;
 #[cfg(test)]
 mod key_tests;
 mod landed;
+#[cfg(test)]
+mod load_tests;
 mod model;
 mod owner;
 mod records;
@@ -36,8 +39,11 @@ mod split_remote;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unreadable_tests;
 mod worker;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -53,6 +59,7 @@ use maquette_model::project;
 use maquette_model::sends::{SendNotes, SendPorts, SentMaps, SentTo};
 use maquette_model::workspace::WorkspaceConfig;
 
+pub use agent::{Claimed, Delivered, Reported, STALE_CLAIM_MS, StudioError, StudioReport};
 pub use ids::JobKey;
 pub use model::{
     BakeBack, BakeState, CancelMode, InboxLink, JobPhase, JobState, Provider, ProviderEvent,
@@ -63,14 +70,23 @@ pub use request::{BatchFailure, BatchItem, BatchRequest, BatchSent, SendRequest}
 pub use retexture::RetextureRequest;
 pub use split::{SplitRequest, SplitSource};
 
-use model::{Chain, JobsFile, Stored};
+use model::{Chain, JobsFile, Stored, StudioChain};
 use shared::{Entry, Saving, Shared, Workspace};
 use store::{
-    load, no_job, persist, resume_fixup, touch_asset, touch_in, update, update_in, update_with,
+    ensure_loaded, ensure_writable, load_project, no_job, persist, touch_asset, touch_in, update,
+    update_in, update_saved, update_with,
 };
 use worker::pump;
 
 pub const JOBS_FILE: &str = "providers.json";
+/// The version of `providers.json`. Not raised for the Tripo Studio records:
+/// their fields are optional and left out of every other record, so an older
+/// Maquette still reads a file that holds no Studio send, and only one that
+/// does (the new `tripo-studio` and `waiting-for-agent` names) is unreadable
+/// to it. A raised version would lock the older ones out of the files that
+/// hold none, and would not stop them overwriting the file they cannot read.
+/// This build keeps such a file as it is instead (see `store::unwritable`),
+/// and until a reopen when it could not load it.
 const FILE_VERSION: u32 = 1;
 /// Provider jobs running at once, across projects.
 pub const LANE_LIMIT: usize = 4;
@@ -90,7 +106,18 @@ pub fn send_notes(job: &ProviderJob) -> SendNotes {
         .meshy
         .as_ref()
         .filter(|_| job.service == ProviderId::Meshy);
+    let studio = job
+        .tripo_studio
+        .as_ref()
+        .filter(|_| job.provider == Provider::TripoStudio);
     let (texture, pbr, large_textures) = match (tripo, meshy) {
+        _ if studio.is_some() => studio.map_or((true, true, false), |s| {
+            (
+                s.texture,
+                s.texture && s.pbr,
+                s.texture_quality != TripoTextureQuality::Standard,
+            )
+        }),
         (Some(t), _) => (
             t.texture,
             t.pbr,
@@ -163,8 +190,9 @@ impl Default for Options {
 fn cancel_mode(stored: &Stored) -> CancelMode {
     let job = &stored.job;
     match job.state {
-        JobState::Approval | JobState::Queued => CancelMode::Free,
+        JobState::Approval | JobState::Queued | JobState::WaitingForAgent => CancelMode::Free,
         JobState::Waiting => CancelMode::StopWaiting,
+        JobState::Running if job.provider == Provider::TripoStudio => CancelMode::Agent,
         JobState::Running if stored.chain.model_task.is_none() && !stored.chain.sending => {
             CancelMode::Free
         }
@@ -182,6 +210,12 @@ fn cancel_mode(stored: &Stored) -> CancelMode {
 fn snapshot(stored: &Stored) -> ProviderJob {
     let mut job = stored.job.clone();
     job.cancel = cancel_mode(stored);
+    job.agent = stored
+        .chain
+        .studio
+        .as_ref()
+        .filter(|studio| studio.started())
+        .map(model::StudioChain::run);
     job
 }
 
@@ -232,6 +266,8 @@ impl ProviderJobs {
                 saves: Mutex::new(()),
                 sending: Mutex::new(()),
                 workspace: Mutex::new(None),
+                frozen: Mutex::new(HashMap::new()),
+                loaded: Mutex::new(HashSet::new()),
                 opened: AtomicU64::new(0),
                 on_event: Box::new(on_event),
                 secrets,
@@ -280,19 +316,11 @@ impl ProviderJobs {
             let Ok(dir) = workspace.project_dir(&manifest.id) else {
                 continue;
             };
-            let (mut saved, mut changed) = load(root, &dir);
-            for stored in &mut saved {
-                // A job belongs to the project whose folder holds it, also
-                // in a project folder copied by hand.
-                let moved = stored.job.project != manifest.id;
-                stored.job.project.clone_from(&manifest.id);
-                let baking = split_bake::resume(stored);
-                changed |= resume_fixup(stored) || moved || baking;
+            let (saved, changed, failed) = load_project(root, &dir, &manifest.id);
+            if let Some(reason) = failed {
+                self.shared.freeze(&manifest.id, reason);
             }
-            // Ids are kept as they were saved, whichever numbering made
-            // them: another project may hold the same one. Only inside one
-            // project must each be a job of its own.
-            changed |= ids::make_unique(&mut saved, &ids::handoff_names(&dir));
+            self.shared.mark_loaded(&manifest.id);
             if changed {
                 touched.push(manifest.id.clone());
             }
@@ -352,6 +380,16 @@ impl ProviderJobs {
             entry.stop.stop();
         }
         jobs.clear();
+        self.shared
+            .frozen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
+        self.shared
+            .loaded
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         *self
             .shared
             .workspace
@@ -366,6 +404,32 @@ impl ProviderJobs {
             .filter(|e| project.is_none_or(|p| e.stored.job.project == p))
             .map(|e| snapshot(&e.stored))
             .collect()
+    }
+
+    /// Loads the records of `project` the open did not hold (see
+    /// `store::ensure_loaded`) and starts what that resumed.
+    fn load_records(&self, project: &str) -> CoreResult<()> {
+        if ensure_loaded(&self.shared, project)? {
+            pump(&self.shared);
+        }
+        if store::not_loaded(&self.shared, project) {
+            return Err(CoreError::Unavailable(format!(
+                "The project file or the send records of {project} could not be read just now, \
+                 so nothing was changed. Try again in a moment."
+            )));
+        }
+        Ok(())
+    }
+
+    /// [`ProviderJobs::load_records`], then refuses while saving the jobs
+    /// of `project` is paused (see `store::unwritable`).
+    fn ensure_saves(&self, project: &str) -> CoreResult<()> {
+        self.load_records(project)?;
+        let workspace = self
+            .shared
+            .workspace()
+            .ok_or_else(|| CoreError::Unavailable("Open a workspace first.".to_string()))?;
+        ensure_writable(&self.shared, &workspace, project)
     }
 
     /// The job `id` of `project`.

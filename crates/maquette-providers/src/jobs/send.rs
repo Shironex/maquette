@@ -1,23 +1,27 @@
 //! Sending: checking a request and resolving its settings, starting one
 //! send or a batch, and releasing a send that waits for approval.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::ids::next_id;
 use super::{
     BatchFailure, BatchRequest, BatchSent, CancelMode, Entry, JobKey, JobState, MAX_BATCH,
     MAX_IMAGES, Provider, ProviderEvent, ProviderJob, ProviderJobs, SendRequest, Shared, Stored,
-    Workspace, api_key, persist, pump, snapshot, touch_asset, update,
+    Workspace, api_key, ensure_writable, persist, pump, snapshot, touch_asset, update,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::handoff::Handoff;
-use crate::meshy;
 use crate::presets::{ProviderId, meshy_problem, tripo_problem};
+use crate::studio::{TripoStudioSettings, studio_problem};
+use checks::{check_image, check_prompt};
 use maquette_base::history::now_ms;
 use maquette_model::assets::{self, AssetStatus, Stage};
 use maquette_model::project;
-use maquette_model::workspace::is_single_segment;
+
+mod checks;
+
+/// What a Tripo Studio send says while no agent has claimed it.
+pub(super) const AGENT_WAIT: &str = "Waiting for an agent with the Tripo Studio MCP to claim it";
 
 impl ProviderJobs {
     /// Checks a send and resolves its settings, without starting anything.
@@ -177,6 +181,10 @@ impl ProviderJobs {
             job.state = JobState::Approval;
             job.message = Some("Waiting for your approval before spending credits".to_string());
             AssetStatus::Queued
+        } else if job.provider == Provider::TripoStudio {
+            job.state = JobState::WaitingForAgent;
+            job.message = Some(AGENT_WAIT.to_string());
+            AssetStatus::Queued
         } else {
             job.state = JobState::Queued;
             AssetStatus::Queued
@@ -217,45 +225,18 @@ impl ProviderJobs {
                     "This send is not waiting for approval.".to_string(),
                 ));
             }
-            stored.job.state = JobState::Queued;
-            stored.job.message = None;
+            if stored.job.provider == Provider::TripoStudio {
+                stored.job.state = JobState::WaitingForAgent;
+                stored.job.message = Some(AGENT_WAIT.to_string());
+            } else {
+                stored.job.state = JobState::Queued;
+                stored.job.message = None;
+            }
             Ok(())
         })?;
         pump(&self.shared);
         self.job(project, id)
     }
-}
-
-fn check_image(project_dir: &Path, rel: &str) -> CoreResult<PathBuf> {
-    let clean = rel.replace('\\', "/");
-    let ok = !clean.starts_with('/')
-        && !clean.contains(':')
-        && clean
-            .split('/')
-            .all(|part| is_single_segment(part) || part.is_empty());
-    if !ok || clean.split('/').any(|p| p.is_empty()) {
-        return Err(CoreError::Invalid(format!(
-            "{rel} is not an image in this project."
-        )));
-    }
-    let path = project_dir.join(&clean);
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    if !["png", "jpg", "jpeg", "webp"].contains(&ext.as_str()) {
-        return Err(CoreError::Invalid(format!(
-            "{rel} is not a PNG, JPEG or WebP image."
-        )));
-    }
-    let meta = fs::metadata(&path).map_err(|e| CoreError::io(&path, e))?;
-    if meta.len() > meshy::MAX_IMAGE_BYTES {
-        return Err(CoreError::Invalid(format!(
-            "{rel} is over 20 MB, the most Tripo and Meshy take."
-        )));
-    }
-    Ok(path)
 }
 
 fn prepare(
@@ -265,6 +246,7 @@ fn prepare(
 ) -> CoreResult<ProviderJob> {
     let manifest = project::load(&workspace.root, &workspace.config.layout, &request.project)?;
     let asset = assets::find(&manifest, &request.asset)?.clone();
+    ensure_writable(shared, workspace, &request.project)?;
     let project_dir = workspace.project_dir(&request.project)?;
     if request.images.is_empty() {
         return Err(CoreError::Invalid(
@@ -280,7 +262,11 @@ fn prepare(
         check_image(&project_dir, image)?;
     }
     let (images, views) = maquette_model::refs::send_order(&asset, &request.images);
-    let service = request.provider.service().unwrap_or(request.service);
+    let service = request
+        .provider
+        .settings_service()
+        .unwrap_or(request.service);
+    let studio_send = request.provider == Provider::TripoStudio;
     let providers = &workspace.config.providers;
     let (tripo, meshy) = match service {
         ProviderId::Tripo => {
@@ -288,7 +274,8 @@ fn prepare(
                 .tripo
                 .clone()
                 .unwrap_or_else(|| providers.tripo(request.variant).clone());
-            if let Some(problem) = tripo_problem(&preset) {
+            // A Tripo Studio send is checked on its Studio settings below.
+            if let Some(problem) = tripo_problem(&preset).filter(|_| !studio_send) {
                 return Err(CoreError::Invalid(problem));
             }
             (Some(preset), None)
@@ -314,6 +301,19 @@ fn prepare(
                 .unwrap_or_default()
                 .resolve(preset, request.variant)
         });
+    let tripo_studio = match (&tripo, studio_send) {
+        (Some(preset), true) => {
+            let settings = request
+                .tripo_studio
+                .clone()
+                .unwrap_or_else(|| TripoStudioSettings::from_preset(preset, request.variant));
+            if let Some(problem) = studio_problem(&settings) {
+                return Err(CoreError::Invalid(problem));
+            }
+            Some(settings)
+        }
+        _ => None,
+    };
     if let Some(service) = request.provider.service() {
         api_key(shared, service)?;
     }
@@ -336,7 +336,10 @@ fn prepare(
             && e.stored.job.provider == request.provider
             && matches!(
                 e.stored.job.state,
-                JobState::Approval | JobState::Queued | JobState::Running
+                JobState::Approval
+                    | JobState::Queued
+                    | JobState::Running
+                    | JobState::WaitingForAgent
             )
     }) {
         return Err(CoreError::Invalid(format!(
@@ -352,12 +355,15 @@ fn prepare(
         &project_dir,
         &asset.id,
     );
-    let estimate = crate::pricing::estimate(
-        request.provider,
-        request.variant,
-        tripo.as_ref(),
-        meshy.as_ref(),
-    );
+    let estimate = match &tripo_studio {
+        Some(settings) => Some(settings.credits()),
+        None => crate::pricing::estimate(
+            request.provider,
+            request.variant,
+            tripo.as_ref(),
+            meshy.as_ref(),
+        ),
+    };
     Ok(ProviderJob {
         id,
         project: request.project.clone(),
@@ -393,27 +399,7 @@ fn prepare(
         studio,
         retexture: None,
         denied: false,
+        tripo_studio,
+        agent: None,
     })
-}
-
-/// The most characters Meshy takes in a texture prompt.
-const MAX_PROMPT: usize = 800;
-
-/// A trimmed prompt, `None` when blank. Only Meshy takes one.
-fn check_prompt(service: ProviderId, prompt: Option<&str>) -> CoreResult<Option<String>> {
-    let Some(text) = prompt.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(None);
-    };
-    if service != ProviderId::Meshy {
-        return Err(CoreError::Invalid(
-            "Only Meshy takes a texture prompt; Tripo makes the model from the images alone."
-                .to_string(),
-        ));
-    }
-    if text.chars().count() > MAX_PROMPT {
-        return Err(CoreError::Invalid(format!(
-            "Keep the texture prompt to {MAX_PROMPT} characters; Meshy refuses longer ones."
-        )));
-    }
-    Ok(Some(text.to_string()))
 }

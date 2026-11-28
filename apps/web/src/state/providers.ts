@@ -11,14 +11,33 @@ import type {
   ProviderJob,
   StudioSettings,
   TripoPreset,
+  TripoStudioSettings,
   MeshyPreset,
 } from '@/ipc/client';
+import { formatCredits } from './credits';
 
 export const PROVIDER_LABEL: Record<Provider, string> = {
   tripo: 'Tripo',
   meshy: 'Meshy',
   'by-hand': 'By hand',
+  'tripo-studio': 'Tripo Studio',
 };
+
+/** What a Studio send waits for, in a sentence, for notices and hints. */
+export const STUDIO_WAIT_NOTE =
+  'An agent with the Tripo Studio MCP and the maquette-tripo-studio-round skill picks it up. Follow it in Sends.';
+
+/** True for a send an agent makes through the Tripo Studio MCP. */
+export const isStudioProvider = (provider: Provider): boolean => provider === 'tripo-studio';
+
+/** True for a provider that sends with a key saved in the keychain. */
+export const needsKey = (provider: Provider): provider is ProviderId =>
+  provider === 'tripo' || provider === 'meshy';
+
+/** The service whose presets a provider other than By hand sends with. */
+export function settingsService(provider: Exclude<Provider, 'by-hand'>): ProviderId {
+  return provider === 'tripo-studio' ? 'tripo' : provider;
+}
 
 export const SERVICE_LABEL: Record<ProviderId, string> = { tripo: 'Tripo', meshy: 'Meshy' };
 
@@ -52,7 +71,13 @@ export const sameJob = (a: JobRef, b: JobRef): boolean => a.project === b.projec
 export const VIEW_NAMES = ['Front', 'Left', 'Back', 'Right'] as const;
 
 export function isActive(state: JobState): boolean {
-  return state === 'approval' || state === 'queued' || state === 'running' || state === 'waiting';
+  return (
+    state === 'approval' ||
+    state === 'queued' ||
+    state === 'running' ||
+    state === 'waiting' ||
+    state === 'waiting-for-agent'
+  );
 }
 
 /** Newest first, active jobs ahead of finished ones. */
@@ -74,9 +99,14 @@ export function latestJob(jobs: readonly ProviderJob[], asset: string): Provider
   return found;
 }
 
+/** 0 to 100 from a 0 to 1 progress, for the progress bar. */
+export function percentOf(progress: number | null | undefined): number {
+  return Math.round(Math.min(1, Math.max(0, progress ?? 0)) * 100);
+}
+
 /** 0 to 100, for the progress bar. */
 export function percent(job: ProviderJob): number {
-  return Math.round(Math.min(1, Math.max(0, job.progress ?? 0)) * 100);
+  return percentOf(job.progress);
 }
 
 export interface JobChip {
@@ -93,9 +123,19 @@ export function jobChip(job: ProviderJob): JobChip {
     case 'queued':
       return { status: 'queued', label: 'Queued' };
     case 'running':
+      if (job.provider === 'tripo-studio') {
+        const step = job.phase ? PHASE_LABEL[job.phase] : 'Running';
+        return {
+          status: 'running',
+          label: job.progress ? `${step} ${percent(job)}%` : step,
+          icon: 'robot',
+        };
+      }
       return { status: 'running', label: `${percent(job)}%` };
     case 'waiting':
       return { status: 'queued', label: 'Waiting for your model', icon: 'hand-pointing' };
+    case 'waiting-for-agent':
+      return { status: 'queued', label: 'Waiting for an agent', icon: 'robot' };
     case 'inbox':
       return { status: 'review', label: 'In the Inbox', icon: 'tray' };
     case 'accepted':
@@ -110,17 +150,32 @@ export function jobChip(job: ProviderJob): JobChip {
 /** "Tripo, generating", "By hand, Tripo settings". */
 export function jobTitle(job: ProviderJob): string {
   if (job.provider === 'by-hand') return `By hand, ${SERVICE_LABEL[job.service]} settings`;
+  if (job.provider === 'tripo-studio') return studioTitle(job);
   const phase = job.state === 'running' && job.phase ? PHASE_LABEL[job.phase].toLowerCase() : null;
   return phase ? `${PROVIDER_LABEL[job.provider]}, ${phase}` : PROVIDER_LABEL[job.provider];
+}
+
+/** "Running in Tripo Studio, generating": what a Studio send is doing now. */
+function studioTitle(job: ProviderJob): string {
+  if (job.state === 'waiting-for-agent') return 'Tripo Studio, waiting for an agent';
+  if (job.state !== 'running') return PROVIDER_LABEL['tripo-studio'];
+  const step = job.phase ? `, ${PHASE_LABEL[job.phase].toLowerCase()}` : '';
+  return `Running in Tripo Studio${step}`;
 }
 
 /** "12 credits", or null before the provider reports any. */
 export function creditsText(job: ProviderJob): string | null {
   if (job.provider === 'by-hand') return 'no credits';
   const n = job.credits;
-  if (n === null || n === undefined) return null;
+  const studio = job.provider === 'tripo-studio';
+  if (n === null || n === undefined) {
+    // A Studio send has no balance to read, so the estimate stands in until an agent reports.
+    const guess = studio && isActive(job.state) ? job.estimate : null;
+    return guess ? `about ${formatCredits(guess)} Studio credits` : null;
+  }
   const shown = Number.isInteger(n) ? String(n) : n.toFixed(1);
-  return `${shown} ${n === 1 ? 'credit' : 'credits'}`;
+  const unit = studio ? 'Studio credit' : 'credit';
+  return `${shown} ${n === 1 ? unit : `${unit}s`}`;
 }
 
 /** "42s", "1m 12s", "2h 5m", "3d". */
@@ -136,7 +191,8 @@ export function formatElapsed(ms: number): string {
 
 /** How long the job has run, or ran. */
 export function elapsedText(job: ProviderJob, now: number): string | null {
-  const start = job.startedAtMs ?? (job.state === 'waiting' ? job.createdAtMs : null);
+  const asked = job.state === 'waiting' || job.state === 'waiting-for-agent';
+  const start = job.startedAtMs ?? (asked ? job.createdAtMs : null);
   if (!start) return null;
   const end = job.finishedAtMs ?? now;
   return formatElapsed(Math.max(0, end - start));
@@ -191,7 +247,7 @@ export function sendBlocker(
   problem: string | null
 ): string | null {
   if (images.length === 0) return 'Pick at least one image.';
-  if (provider !== 'by-hand') {
+  if (needsKey(provider)) {
     const saved = keys.find(k => k.service === provider)?.saved;
     if (!saved)
       return `Add a ${PROVIDER_LABEL[provider]} API key in Settings > 3D providers first.`;
@@ -214,6 +270,9 @@ export function imagesNote(
       : `The handoff folder gets ${images.length} images, named by view.`;
   }
   if (images.length === 1) return 'One image to one model.';
+  if (provider === 'tripo-studio') {
+    return `${images.length} views go to Studio's multiview model, front first. Without a front view, only the first image is sent.`;
+  }
   if (service === 'meshy' && smartTopology) {
     return 'Smart Topology models take one image, so only the first is sent.';
   }
@@ -240,6 +299,8 @@ export interface SendDraft {
   prompt?: string;
   /** By hand on Tripo: the Tripo Studio tab and rig. */
   studio: StudioSettings;
+  /** Tripo Studio (agent): what the agent asks the Studio MCP for. */
+  tripoStudio: TripoStudioSettings;
 }
 
 /** Meshy refuses a texture prompt longer than this. */

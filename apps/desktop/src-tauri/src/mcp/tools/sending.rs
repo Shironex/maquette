@@ -6,13 +6,13 @@ use maquette_core::project;
 use maquette_core::providers::ledger::{DecisionRecord, decisions};
 use maquette_core::providers::{JobKey, JobState, Provider, ProviderJob};
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::{schemars, tool, tool_router};
-use serde::Deserialize;
+use rmcp::{tool, tool_router};
 use serde_json::{Value, json};
 
 use crate::mcp::host::Host;
 use crate::mcp::hub::Hub;
 
+mod args;
 mod by_id;
 pub(super) mod next;
 mod redo;
@@ -20,6 +20,10 @@ mod requests;
 mod retry;
 mod warnings;
 
+pub use self::args::{
+    BatchItemArg, CancelJobsArgs, MeshArg, ProviderArg, ProviderJobArgs, RigArg, SendBatchArgs,
+    SendTo3dArgs, ServiceArg, VariantArg,
+};
 pub(super) use self::by_id::{BY_HAND_WAITING, SEVERAL_PROJECTS};
 use self::by_id::{cancel_one, find_job, refuse_second_wait};
 use self::next::{job_next, waits_for_model};
@@ -27,151 +31,8 @@ use self::requests::{batch_request, send_request};
 use super::hints::WAITING_FOR_MODEL;
 use super::{McpTools, Out, WAITING, failed, json_result, respond, to_value, workspace};
 
-/// Where a model gets made.
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ProviderArg {
-    Tripo,
-    Meshy,
-    ByHand,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum ServiceArg {
-    Tripo,
-    Meshy,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum VariantArg {
-    Prop,
-    Character,
-}
-
-/// Tripo Studio's mesh tab for a By hand send.
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MeshArg {
-    HdModel,
-    SmartMesh,
-}
-
-/// The rig Tripo Studio adds to a By hand send.
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum RigArg {
-    Biped,
-    Quadruped,
-    MultiLegged,
-    None,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SendTo3dArgs {
-    /// The project id.
-    pub project: String,
-    /// The asset id, as list_assets returns it.
-    pub asset: String,
-    /// "tripo" or "meshy" spend credits and always wait for a person to approve
-    /// them in the app; "by-hand" writes a handoff folder and spends nothing.
-    pub provider: ProviderArg,
-    /// By hand only: whose web app the settings card is for, "tripo" by default.
-    pub service: Option<ServiceArg>,
-    /// "prop" or "character". By default from the asset's kind.
-    pub variant: Option<VariantArg>,
-    /// Images relative to the project folder (for example "refs/lantern_front.png"),
-    /// front first, at most 4. By default the asset's own refs.
-    #[serde(default)]
-    pub images: Vec<String>,
-    /// Preset fields to change for this send only, named as in the workspace preset,
-    /// for example {"faceLimit": 20000, "rig": false} for Tripo or
-    /// {"aiModel": "meshy-6", "targetPolycount": 30000} for Meshy.
-    pub overrides: Option<serde_json::Map<String, Value>>,
-    /// Meshy only: text that guides the texture, at most 800 characters.
-    pub prompt: Option<String>,
-    /// By hand on Tripo only: the Tripo Studio tab, "hd-model" or "smart-mesh" (Smart
-    /// Mesh (P2.0)). By default Smart Mesh for a P series or smart low poly preset, else
-    /// HD Model.
-    pub mesh: Option<MeshArg>,
-    /// By hand on Tripo only: the rig Tripo Studio adds, "biped" (Mixamo skeleton),
-    /// "quadruped", "multi-legged" or "none". By default biped for a character preset
-    /// that rigs, else none.
-    pub rig: Option<RigArg>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchItemArg {
-    /// The asset id, as list_assets returns it.
-    pub asset: String,
-    /// "prop" or "character". By default from the asset's kind.
-    pub variant: Option<VariantArg>,
-    /// Images relative to the project folder, front first, at most 4. By default the
-    /// asset's own refs.
-    #[serde(default)]
-    pub images: Vec<String>,
-    /// Preset fields to change for this asset only, laid over the batch settings, for
-    /// example {"faceLimit": 2000, "pbr": false}.
-    pub overrides: Option<serde_json::Map<String, Value>>,
-    /// Meshy only: text that guides this asset's texture, at most 800 characters.
-    pub prompt: Option<String>,
-    /// By hand on Tripo only: this asset's Tripo Studio tab, over the batch's.
-    pub mesh: Option<MeshArg>,
-    /// By hand on Tripo only: this asset's rig, over the batch's.
-    pub rig: Option<RigArg>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SendBatchArgs {
-    /// The project id.
-    pub project: String,
-    /// The same provider for every asset. "tripo" or "meshy" spend credits and wait for one
-    /// approval in the app for the whole batch; "by-hand" writes one handoff folder per asset.
-    pub provider: ProviderArg,
-    /// By hand only: whose web app the settings cards are for, "tripo" by default.
-    pub service: Option<ServiceArg>,
-    /// One model per asset, at most 24.
-    pub items: Vec<BatchItemArg>,
-    /// Preset fields to change for this batch only, laid over both the prop and the
-    /// character preset, for example {"faceLimit": 20000}. An item's own overrides
-    /// go on top of these.
-    pub overrides: Option<serde_json::Map<String, Value>>,
-    /// By hand on Tripo only: the Tripo Studio tab for every asset, "hd-model" or
-    /// "smart-mesh". By default from each asset's preset.
-    pub mesh: Option<MeshArg>,
-    /// By hand on Tripo only: the rig for every asset, "biped", "quadruped",
-    /// "multi-legged" or "none". By default biped for characters that rig, else none.
-    pub rig: Option<RigArg>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderJobArgs {
-    /// The job id that send_to_3d returned, for example "stone-lantern-2". Job ids
-    /// are numbered per project, so pass project with it.
-    pub id: Option<String>,
-    /// With an id: the project the send is in (every send answer carries it). Left
-    /// out, the id must be a send of one project only. Without an id: every send in
-    /// this project, newest last.
-    pub project: Option<String>,
-    /// With project: only this asset's sends.
-    pub asset: Option<String>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CancelJobsArgs {
-    /// The job ids that send_to_3d, send_batch_to_3d or the redo tools
-    /// returned, 1 to 50, all of one project.
-    pub ids: Vec<String>,
-    /// The project the sends are in. Job ids are numbered per project; left
-    /// out, each id must be a send of one project only.
-    pub project: Option<String>,
-}
+/// What a Tripo Studio send answers.
+const STUDIO_NOTE: &str = "A person approves the Tripo Studio credits in the Maquette app; the send then waits for an agent that has the Tripo Studio MCP (the maquette-tripo-studio-round skill): list_studio_jobs, claim_studio_job, run the calls it hands back, report_studio_task, deliver_studio_model. Do not send the asset again while it waits.";
 
 /// Most ids one cancel_provider_jobs call takes.
 const MAX_CANCEL_IDS: usize = 50;
@@ -209,6 +70,10 @@ pub(super) fn job_value(hub: &Hub, job: &ProviderJob) -> Value {
         "version": job.version,
         "cancel": to_value(job.cancel),
     });
+    if let Some(run) = &job.agent {
+        // Tripo Studio: whether an agent holds it and the tasks it reported.
+        out["agent"] = to_value(run);
+    }
     if let Some(approval) = approval {
         out["waitingSinceMs"] = json!(approval.requested_at_ms);
         out["approval"] = json!({
@@ -296,7 +161,7 @@ pub(super) fn await_send_approval(
 #[tool_router(router = sending_router, vis = "pub(super)")]
 impl McpTools {
     #[tool(
-        description = "Send an asset's refs to 3D. \"tripo\" or \"meshy\" spend credits, so the send always waits for a person to approve it in the Maquette app and answers \"waiting for approval\"; follow it with get_provider_job. \"by-hand\" spends nothing: it writes a handoff folder with the images and a settings card, and the asset waits for a person to bring the GLB back. Settings start from the workspace preset (prop or character); overrides change them for this send. The images go front, left, back, right by the asset's ref views (get_ref_views); on a by hand Tripo send, more than the front view goes as Multiview to 3D. refWarnings lists weak refs without stopping the send; modelWarning says when the asset already has a model, so the send makes its next version (null for a first model)."
+        description = "Send an asset's refs to 3D. \"tripo\", \"meshy\" or \"tripo-studio\" spend credits, so the send always waits for a person to approve it in the Maquette app and answers \"waiting for approval\"; follow it with get_provider_job. \"tripo-studio\" then waits for an agent with the Tripo Studio MCP to run it (list_studio_jobs); studioSettings change its Studio settings. \"by-hand\" spends nothing: it writes a handoff folder with the images and a settings card, and the asset waits for a person to bring the GLB back. Settings start from the workspace preset (prop or character); overrides change them for this send. The images go front, left, back, right by the asset's ref views (get_ref_views); on a by hand Tripo send, more than the front view goes as Multiview to 3D. refWarnings lists weak refs without stopping the send; modelWarning says when the asset already has a model, so the send makes its next version (null for a first model)."
     )]
     async fn send_to_3d(&self, Parameters(args): Parameters<SendTo3dArgs>) -> Out {
         let sent = self
@@ -325,6 +190,9 @@ impl McpTools {
         let mut out = job_value(&self.hub, &job);
         out["refWarnings"] = warned.refs;
         out["modelWarning"] = warned.model;
+        if job.provider == Provider::TripoStudio {
+            out["note"] = json!(STUDIO_NOTE);
+        }
         if job.provider == Provider::ByHand {
             // The export name carries the project; the job id alone can be
             // a send of another project too.
@@ -393,6 +261,10 @@ impl McpTools {
         } else {
             WAITING
         };
+        let studio = sent
+            .jobs
+            .first()
+            .is_some_and(|j| j.provider == Provider::TripoStudio);
         let mut out = json!({
             "status": status,
             "batch": sent.batch,
@@ -400,7 +272,9 @@ impl McpTools {
             "assetsWithRefWarnings": warned_assets,
             "failed": sent.failed.iter().map(|f| json!({ "asset": f.asset, "message": f.message })).collect::<Vec<_>>(),
         });
-        out["note"] = json!(if by_hand {
+        out["note"] = json!(if studio {
+            STUDIO_NOTE
+        } else if by_hand {
             "Nothing is spent. Each asset has its own handoff folder with its images and settings card; a person makes the models in the web app and brings each GLB back in Maquette. Poll list_handoffs and do not send these assets again while they wait."
         } else {
             "A person approves or denies the whole batch once in the Maquette app. Poll get_provider_job for each job; do not send again."
@@ -409,7 +283,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Get a send to 3D: its status (\"waiting for approval\", queued, running, \"waiting for model\" for a by hand send, inbox, accepted, failed or cancelled), waitingSinceMs while it waits, next for a by hand wait, a failed or a cancelled send, phase, progress, credits spent, message and decision: who answered its approval, when, from which card, with what input and whether the window was focused and visible (null for a send started in the app or still waiting). Job ids are numbered per project (an asset's first send in a project is <asset>-1), so pass project with id; an id that is a send in several projects answers code job-in-several-projects without it. With project and no id, every send in the project.",
+        description = "Get a send to 3D: its status (\"waiting for approval\", queued, running, \"waiting for model\" for a by hand send, waiting-for-agent for a Tripo Studio send no agent runs yet, inbox, accepted, failed or cancelled), waitingSinceMs while it waits, next for a by hand wait, a failed or a cancelled send, phase, progress, credits spent, message and decision: who answered its approval, when, from which card, with what input and whether the window was focused and visible (null for a send started in the app or still waiting). Job ids are numbered per project (an asset's first send in a project is <asset>-1), so pass project with id; an id that is a send in several projects answers code job-in-several-projects without it. With project and no id, every send in the project.",
         annotations(read_only_hint = true)
     )]
     async fn get_provider_job(&self, Parameters(args): Parameters<ProviderJobArgs>) -> Out {
@@ -442,7 +316,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Stop sends to 3D that are still in flight: ids is 1 to 50 job ids of project (job ids are numbered per project; without project each id must be a send of one project only, else it is refused with code job-in-several-projects). Each id is stopped on its own and answers with its project, new status and message, or the reason it could not be stopped, so one failure never stops the others. A by hand send that waits for a model becomes cancelled (\"Stop waiting\"), a Tripo or Meshy send that has not started is cancelled for free, and Meshy gives the credits back when the task is called off before it starts. A send waiting for approval is withdrawn for free: it ends cancelled as taken back by the agent, not denied, and its approval prompt goes away. A send that cannot be stopped (Tripo once sent, a model that is downloading, a job that is over) is refused with why."
+        description = "Stop sends to 3D that are still in flight: ids is 1 to 50 job ids of project (job ids are numbered per project; without project each id must be a send of one project only, else it is refused with code job-in-several-projects). Each id is stopped on its own and answers with its project, new status and message, or the reason it could not be stopped, so one failure never stops the others. A by hand send that waits for a model becomes cancelled (\"Stop waiting\"), a Tripo or Meshy send that has not started is cancelled for free, and Meshy gives the credits back when the task is called off before it starts. A send waiting for approval is withdrawn for free: it ends cancelled as taken back by the agent, not denied, and its approval prompt goes away. A Tripo Studio send that waits for an agent is cancelled for free; one an agent is running is cancelled at once, and the agent's next report_studio_task answers cancelled true with the Studio task ids to cancel (a task Studio already finished is spent). A send that cannot be stopped (Tripo once sent, a model that is downloading, a job that is over) is refused with why."
     )]
     async fn cancel_provider_jobs(&self, Parameters(args): Parameters<CancelJobsArgs>) -> Out {
         let mut ids: Vec<String> = Vec::new();

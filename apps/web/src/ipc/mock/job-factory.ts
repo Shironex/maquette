@@ -1,5 +1,6 @@
 import type { ProviderId, ProviderJob, WorkspaceConfig } from '../client';
 import { estimate } from './pricing';
+import { serviceOf } from './provider-service';
 
 export type JobPartial = Partial<ProviderJob> &
   Pick<ProviderJob, 'id' | 'asset' | 'assetName' | 'provider'>;
@@ -8,7 +9,7 @@ export type JobPartial = Partial<ProviderJob> &
 export function jobFactory(config: () => WorkspaceConfig, now: number) {
   return (partial: JobPartial): ProviderJob => {
     const presets = config().providers;
-    const service: ProviderId = partial.provider === 'meshy' ? 'meshy' : 'tripo';
+    const service: ProviderId = partial.service ?? serviceOf(partial.provider, 'tripo');
     const job: ProviderJob = {
       project: 'frostveil',
       service,
@@ -35,12 +36,15 @@ export function jobFactory(config: () => WorkspaceConfig, now: number) {
       prompt: null,
       redoOf: null,
       studio: null,
+      tripoStudio: null,
+      agent: null,
       retexture: null,
       ...partial,
     };
     return {
       ...job,
-      estimate: job.estimate ?? estimate(job.provider, job.variant, job.tripo, job.meshy),
+      estimate:
+        job.estimate ?? estimate(job.provider, job.variant, job.tripo, job.meshy, job.tripoStudio),
     };
   };
 }

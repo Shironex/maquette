@@ -2120,6 +2120,8 @@ version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "getrandom 0.4.3",
+ "hex",
  "maquette-base",
  "maquette-glb",
  "maquette-model",
@@ -2128,6 +2130,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "specta",
  "tempfile",
  "tracing",

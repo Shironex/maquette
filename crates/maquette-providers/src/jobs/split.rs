@@ -18,7 +18,7 @@ use super::owner::saved_owner;
 use super::split_files::{SOURCE_FILE, new_dir};
 use super::{
     CancelMode, Entry, JobState, Provider, ProviderEvent, ProviderJob, ProviderJobs, Shared,
-    SplitJob, Stored, Workspace, api_key, persist, pump, snapshot, touch_asset,
+    SplitJob, Stored, Workspace, api_key, ensure_writable, persist, pump, snapshot, touch_asset,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::presets::{PresetVariant, ProviderId};
@@ -321,6 +321,7 @@ fn prepare(
     workspace: &Workspace,
     request: &SplitRequest,
 ) -> CoreResult<(ProviderJob, PathBuf)> {
+    ensure_writable(shared, workspace, &request.project)?;
     let found = find_model(
         shared,
         workspace,
@@ -344,7 +345,7 @@ fn prepare(
                 meshy_task(found.made.as_ref(), &label(&found)).map_err(CoreError::Invalid)?;
             (None, Some(settings), Some(task))
         }
-        Provider::ByHand => {
+        Provider::ByHand | Provider::TripoStudio => {
             return Err(CoreError::Invalid(
                 "Split with Tripo or Meshy here; the free split in Blender is a fix-up."
                     .to_string(),
@@ -426,6 +427,8 @@ fn prepare(
         studio: None,
         retexture: None,
         denied: false,
+        tripo_studio: None,
+        agent: None,
     };
     Ok((job, found.file))
 }

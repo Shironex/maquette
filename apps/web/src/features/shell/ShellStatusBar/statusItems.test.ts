@@ -28,6 +28,19 @@ describe('the shell status items', () => {
     expect(labels({ server: server('idle') }).some(l => l.startsWith('Site dev page'))).toBe(false);
   });
 
+  it('counts sends waiting for an agent, apart from By hand', () => {
+    const send = (state: ProviderJob['state']) => ({ state }) as ProviderJob;
+    expect(labels({ sends: [send('waiting-for-agent'), send('waiting-for-agent')] })).toContain(
+      '2 waiting for an agent'
+    );
+    expect(labels({ sends: [send('waiting'), send('waiting-for-agent')] })).toContain(
+      '1 waiting for your model, 1 waiting for an agent'
+    );
+    expect(labels({ sends: [send('running'), send('waiting-for-agent')] })).toContain(
+      '1 model on the way, 1 waiting for an agent'
+    );
+  });
+
   it('says where a running rig doctor case is', () => {
     expect(labels({ rigging: 'Rig doctor: pose test 9 of 13' })).toContain(
       'Rig doctor: pose test 9 of 13'

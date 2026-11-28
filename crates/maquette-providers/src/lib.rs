@@ -19,6 +19,7 @@ pub mod own_file;
 pub mod pricing;
 pub mod secrets;
 pub mod split;
+pub mod studio;
 pub mod subscription;
 pub mod tripo;
 
@@ -41,8 +42,8 @@ pub use handoff::{CardRow, HandoffCard};
 pub use jobs::{
     BakeBack, BakeState, BatchFailure, BatchItem, BatchRequest, BatchSent, CancelMode, Endpoints,
     InboxLink, JobKey, JobPhase, JobState, MAX_BATCH, Options, Provider, ProviderEvent,
-    ProviderJob, ProviderJobs, RetextureJob, RetextureRequest, SendRequest, SplitJob, SplitRequest,
-    SplitSource,
+    ProviderJob, ProviderJobs, RetextureJob, RetextureRequest, STALE_CLAIM_MS, SendRequest,
+    SplitJob, SplitRequest, SplitSource, StudioError, StudioReport,
 };
 pub use ledger::{Ledger, ServiceTotals, Spend, SpendOutcome, SpendSource};
 pub use maquette_model::settings::{catalog, presets};
@@ -52,6 +53,10 @@ pub use presets::{
     meshy_problem, tripo_problem,
 };
 pub use secrets::{KeyStatus, MemoryStore, SecretStore};
+pub use studio::{
+    AgentRun, StudioModel, StudioRigSpec, StudioRigging, StudioStep, StudioStepKind,
+    StudioTaskStatus, StudioTopology, TripoStudioSettings,
+};
 
 use http::{Api, StopFlag, Timing};
 
@@ -143,4 +148,13 @@ pub fn register(types: specta::Types) -> specta::Types {
         .register::<Ledger>()
         .register::<ServiceTotals>()
         .register::<DownloadsScan>()
+        .register::<StudioModel>()
+        .register::<StudioTopology>()
+        .register::<StudioRigSpec>()
+        .register::<StudioRigging>()
+        .register::<TripoStudioSettings>()
+        .register::<StudioStepKind>()
+        .register::<StudioTaskStatus>()
+        .register::<StudioStep>()
+        .register::<AgentRun>()
 }

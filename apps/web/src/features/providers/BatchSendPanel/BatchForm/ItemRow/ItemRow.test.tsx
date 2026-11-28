@@ -13,6 +13,7 @@ const item: BatchItemDraft = {
   tripo: {},
   meshy: {},
   studio: {},
+  tripoStudio: {},
 };
 
 function row(props: Partial<Parameters<typeof ItemRow>[0]> = {}) {

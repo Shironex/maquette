@@ -31,6 +31,7 @@ impl ProviderJobs {
     ///
     /// Fails once the jobs have closed, writing nothing.
     pub fn clear_finished(&self, project: &str) -> CoreResult<()> {
+        self.load_records(project)?;
         let saving = self.shared.saving();
         self.shared.still_open(&saving, None)?;
         let mut jobs = self.shared.jobs();
@@ -61,6 +62,9 @@ impl ProviderJobs {
         let Ok(dir) = workspace.project_dir(to) else {
             return 0;
         };
+        if self.load_records(from).is_err() || self.load_records(to).is_err() {
+            return 0;
+        }
         let _one = self.shared.sending();
         let saving = self.shared.saving();
         if self

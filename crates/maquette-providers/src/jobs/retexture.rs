@@ -19,7 +19,7 @@ use super::worker::Run;
 use super::{
     CLOSED_WHILE_SENDING, CancelMode, Entry, Flow, FlowResult, JobPhase, JobState, Outcome,
     Provider, ProviderEvent, ProviderJob, ProviderJobs, RetextureJob, Stored, Workspace, api_key,
-    persist, pump, snapshot, touch_asset,
+    ensure_writable, persist, pump, snapshot, touch_asset,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::http::ApiError;
@@ -111,6 +111,7 @@ impl ProviderJobs {
         }
         let manifest = project::load(&workspace.root, &workspace.config.layout, &request.project)?;
         let asset = assets::find(&manifest, &request.asset)?.clone();
+        ensure_writable(&self.shared, &workspace, &request.project)?;
         let file = version_file(&workspace, &request.project, &asset.id, request.version)
             .ok_or_else(|| {
                 CoreError::Invalid(format!("{} has no v{}.", asset.name, request.version))
@@ -188,6 +189,8 @@ impl ProviderJobs {
                 from_version: request.version,
             }),
             denied: false,
+            tripo_studio: None,
+            agent: None,
         };
         let stored = Stored::new(job.clone());
         let saving = self.shared.saving();

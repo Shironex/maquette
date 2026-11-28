@@ -57,6 +57,7 @@ pub mod ship;
 pub mod splitting;
 pub mod start;
 pub mod starters;
+pub mod studio;
 pub mod style;
 pub mod timeline;
 pub mod trash;
@@ -204,7 +205,8 @@ impl McpTools {
                 + Self::retry_router()
                 + Self::splitting_router()
                 + Self::credits_router()
-                + Self::handoffs_router(),
+                + Self::handoffs_router()
+                + Self::studio_router(),
         ));
         all.merge(tagged(
             "inbox",

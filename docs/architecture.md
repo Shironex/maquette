@@ -939,6 +939,87 @@ uses.
   the texture is kept and `HighlightsReport.note` says why. The report, `AvatarExport.highlights`
   and the Export panel's Last export show the mode and each image's coverage.
 
+## Providers
+
+A send goes to one of four providers (`Provider` in `maquette-model/src/sends.rs`): `tripo` and
+`meshy` run on the job lane over their REST APIs with the saved key, `by-hand` writes a handoff
+folder and waits for the person's download, and `tripo-studio` is run by an agent. `ProviderId`
+(the services with a key, a balance and presets) stays Tripo and Meshy: a Tripo Studio send
+starts from the Tripo preset (`Provider::settings_service`) but has no key (`Provider::service`
+is `None`) and no balance call.
+
+### Tripo Studio, the agent bridge
+
+Maquette cannot sign in to the Tripo Studio MCP (its OAuth server takes no new clients), so an
+agent that has both MCP servers connected makes the Studio calls and Maquette keeps the rest: the
+queue, the settings, the ledger and the inbox.
+
+- **Settings.** `providers/studio/settings.rs`: `TripoStudioSettings` holds the Studio MCP's own
+  values (model ids such as `v3.1-20260211` and `Nexus-v2.0-20260801`, `standard`/`detailed`/
+  `extreme` texture, rig topology and spec, up to five clips). `from_preset` maps the Tripo preset
+  into it; `studio_problem` refuses what Studio would (quads on P1, symmetry off P2, detailed
+  geometry off v3.1, a face limit outside 500 to the model's maximum). They are saved on the job
+  as `tripo_studio`.
+- **Calls.** `studio/args.rs` turns the settings into the exact calls (`plan`): the views to
+  upload and the model call argument each object key goes in, `tripo_image_to_model` or
+  `tripo_multiview_to_model` by Tripo's rules (no pbr, quality or delight without a texture,
+  `geometry_quality` on v3.1 only, quad and symmetry where the model takes them, no parts), the
+  rig and one retarget per clip. A Maquette clip preset (`preset:walk`) carries a `lookup` the
+  agent resolves with `tripo_list_motion_presets`; a Studio motion id passes as it is.
+- **Keys.** `studio/keys.rs`: one idempotency key per step, `maq-<project>-<job>-<hash>-model`,
+  `-rig` and `-retarget-<clip>`, with short `naming::part` prefixes and at most 128 characters. The
+  hash covers the project, the job id and a random nonce made when the send is created and saved
+  in `Chain::studio`, because a job id alone is not unique (ids are numbered again after Clear
+  finished or pruning, and two workspaces can share one Tripo account). Every claim, takeover and
+  restart of one send hands out the same keys, so Studio returns the first task instead of
+  charging again. A retry or redo is a new send with a new nonce and new keys: replaying the key
+  of a failed task would only return the failed task.
+- **States.** A send from the app (consent) or an approved agent send becomes
+  `WaitingForAgent`; `pump` never starts it. `claim_studio` (`jobs/agent.rs`) moves it to
+  `Running` and returns a claim token; the token and the reported steps (task id, status, model
+  id, credits) live in `Chain::studio`, saved in `providers.json`. A claim with no report for
+  `STALE_CLAIM_MS` (10 minutes) may be taken over. On open, `resume_fixup` turns a running Studio
+  send back into `WaitingForAgent`, keeping its steps, so the next agent recovers the tasks by key.
+  `jobs/agent/steps.rs` checks each report (model, then rig, then retargets; one task per step).
+  `jobs/agent/deliver.rs` reads the local `.glb`, unpacks meshopt with `maquette_glb::meshopt`
+  (a Rust port of the reference decoder: Studio's downloads are meshopt compressed and the inbox
+  checks read the geometry; the sizes a file claims are never trusted: all views together may
+  unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
+  character and settles.
+- **Sync safety.** `providers.json` is synced between computers, and a Maquette that predates
+  Studio cannot read a file holding a `tripo-studio` send (it reads no jobs, and its next save
+  would replace the file and lose the task ids). `FILE_VERSION` stays 1: the new fields are
+  optional, so older builds keep reading files with no Studio send, and a bump would not stop an
+  older build overwriting what it cannot read. This build never does that: a file that cannot be
+  read, does not parse or has a newer version is left as it is. A project whose file failed to load
+  as the workspace opened is remembered (`Shared::frozen`) and saves nothing until the next open,
+  even when the file reads fine again by then, because its job list holds none of the records and a
+  save from it would wipe them; a reopen loads the restored file. A project the open never loaded
+  (its manifest failed to read then, or its folder arrived by sync while the workspace was open) is
+  not in `Shared::loaded`: on its first touch (send, split, retexture, cancel, deny, withdraw, an
+  agent call or any save) `store::ensure_loaded` reads its `providers.json` into the job list under
+  the saving lock, with the checks and fix-ups the open applies, and only then does the call go on.
+  When that load fails the project is frozen like one that failed at open. A project whose manifest
+  still cannot be read is not loaded and nothing is saved for it. A file that turns unreadable
+  while the workspace is open pauses saving until it reads again (the list still holds its
+  records). Either way the project takes no new send, split or retexture, cancel, deny and withdraw
+  refuse, and the agent calls (claim, report, deliver, fail) answer with an error that saving is
+  paused and why, so the agent stops and tells the person (`store::unwritable`). An agent call whose
+  change was made but not written (saving paused after the check, or a failed write) answers with
+  that error too (`store::update_saved`); the change stays in memory and is written by the next save.
+- **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
+  answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free. Only
+  the agent that held the send may report after a cancel; a task first reported then writes its
+  `sent` and `settled` ledger lines together, and a later success corrects the settlement.
+- **Ledger.** `studio/credits.rs` is Tripo's reference table (HD 15, P1 35, P2 100; 2K +10, 4K
+  +20, 8K +30; PBR +5; HD quads +5; HD detailed +15; rig 20; retarget 0). The same table prices a
+  By hand Tripo card (`subscription.rs`). `jobs/spend.rs` writes a subscription `sent` line at the
+  first task id, `settled` on delivery (the agent's figure, else the estimate) and nothing for a
+  send that fails before any task.
+- **MCP.** `mcp/tools/studio.rs`: `list_studio_jobs`, `claim_studio_job`, `report_studio_task`,
+  `deliver_studio_model`, `fail_studio_job`, in the send group. The agent's loop is the
+  `maquette-tripo-studio-round` skill.
+
 ## Send ids
 
 A send's job id is `<asset>-<n>`, numbered per project (`providers/jobs/ids.rs`): one past the highest

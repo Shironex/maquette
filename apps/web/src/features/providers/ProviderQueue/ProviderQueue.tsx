@@ -4,6 +4,7 @@
  * allows it; a By hand send opens its card.
  */
 import { Button } from '@maquette/ui';
+import { AgentHint } from '../AgentHint';
 import { CreditsButton } from '../CreditsButton';
 import { useQueueJobs } from './ProviderQueue.hooks';
 import { QueueRow } from './QueueRow';
@@ -14,7 +15,7 @@ export interface ProviderQueueProps {
 }
 
 export default function ProviderQueue({ onClose }: ProviderQueueProps) {
-  const { sorted, finished, clear, now, project } = useQueueJobs();
+  const { sorted, finished, clear, now, project, agentWaiting } = useQueueJobs();
   const rows = sorted.map(job => <QueueRow key={job.id} job={job} now={now} />);
 
   return (
@@ -32,6 +33,7 @@ export default function ProviderQueue({ onClose }: ProviderQueueProps) {
           Clear finished
         </Button>
       </div>
+      {agentWaiting ? <AgentHint className="border-b border-line px-5 py-2" /> : null}
       {sorted.length === 0 ? (
         <p className="px-5 py-6 text-center text-meta text-fg-mute">
           Nothing sent yet. Send an asset from its card or from a picked concept in the Lab.

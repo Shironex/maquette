@@ -108,11 +108,28 @@ pub(super) fn next_id<'a>(
 
 /// A job whose id is already out in the world and should keep it: a paid
 /// task still to settle (its ledger lines carry the id), a By hand send
-/// whose export name was handed out, or a model waiting in the inbox.
+/// whose export name was handed out, a model waiting in the inbox, or a
+/// Tripo Studio send an agent has claimed or reported a task for.
+/// (The Studio idempotency keys hash the project, the job id and the send's
+/// nonce, so a rename would change every key of a send whose tasks Studio
+/// already holds, and the next claim would pay for them a second time.)
 fn pinned(stored: &Stored) -> bool {
     match stored.job.state {
         JobState::Waiting | JobState::Inbox => true,
         JobState::Queued | JobState::Running => stored.chain.model_task.is_some(),
+        // A Tripo Studio send between two agents (after a restart) may have
+        // tasks on Studio, found again only by keys that name its id.
+        JobState::WaitingForAgent => {
+            // Claimed once is enough: the agent may have submitted a task
+            // and been cut off before its first report, and the same keys
+            // must find that task again.
+            stored.chain.model_task.is_some()
+                || stored
+                    .chain
+                    .studio
+                    .as_ref()
+                    .is_some_and(|studio| studio.started())
+        }
         _ => false,
     }
 }

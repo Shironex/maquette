@@ -25,6 +25,7 @@ import type {
   StudioChoice,
   WorkspaceConfig,
 } from '../client';
+import { needsKey, serviceOf } from './provider-service';
 import { over, studioOf } from './studio-of';
 import { clock } from '@/lib/clock';
 import type { Args } from './backend-options';
@@ -37,11 +38,12 @@ import { labRefs } from './lab-fixtures';
 import { PROVIDER_REF_FILES, refImages, suggestedRefs } from './provider-refs';
 import { seedProviders } from './seed-providers';
 import { scanDownloads } from './scan-downloads';
+import { WAITING_FOR_AGENT, cancelMessage, itemStudio } from './studio-sends';
 
 export { PROVIDER_REF_FILES };
 
 /** The states a send is still open in. */
-const OPEN: readonly string[] = ['approval', 'queued', 'running', 'waiting', 'inbox'];
+const OPEN = ['approval', 'queued', 'running', 'waiting', 'waiting-for-agent', 'inbox'];
 
 /** What names one job. */
 type JobRef = Pick<ProviderJob, 'project' | 'id'>;
@@ -195,9 +197,11 @@ export function createFakeProviders({
       touch(job, 'queued');
       return job;
     }
+    // No agent listens in mock mode: a Studio send waits until one claims it.
+    if (job.provider === 'tripo-studio') Object.assign(job, WAITING_FOR_AGENT);
     put(job);
     touch(job, 'queued');
-    setTimeout(() => run(job), 600);
+    if (job.provider !== 'tripo-studio') setTimeout(() => run(job), 600);
     return job;
   };
 
@@ -240,9 +244,9 @@ export function createFakeProviders({
       const p = project(req.project);
       if (req.items.length === 0) fail('invalid', 'Pick at least one asset to send.');
       if (req.items.length > 24) fail('invalid', 'A batch takes at most 24 assets.');
-      if (req.provider !== 'by-hand' && !keyStore.has(req.provider))
+      if (needsKey(req.provider) && !keyStore.has(req.provider))
         fail('invalid', `Save a ${req.provider === 'tripo' ? 'Tripo' : 'Meshy'} API key first.`);
-      const service: ProviderId = req.provider === 'by-hand' ? req.service : req.provider;
+      const service = serviceOf(req.provider, req.service);
       // Checked whole before anything is written.
       const items = req.items.map(item => {
         const asset = assetOf(p, item.asset);
@@ -266,6 +270,7 @@ export function createFakeProviders({
                 ? (item.tripo ??
                   (item.variant === 'character' ? req.tripoCharacter : req.tripoProp))
                 : null,
+            tripoStudio: itemStudio(req, item),
             meshy:
               service === 'meshy'
                 ? (item.meshy ??
@@ -289,7 +294,7 @@ export function createFakeProviders({
       const p = project(req.project);
       const asset = assetOf(p, req.asset);
       if (req.images.length === 0) fail('invalid', 'Pick at least one image.');
-      if (req.provider !== 'by-hand' && !keyStore.has(req.provider)) {
+      if (needsKey(req.provider) && !keyStore.has(req.provider)) {
         fail('invalid', `Save a ${req.provider === 'tripo' ? 'Tripo' : 'Meshy'} API key first.`);
       }
       const job = base({
@@ -303,6 +308,7 @@ export function createFakeProviders({
         images: req.images,
         tripo: req.service === 'tripo' ? req.tripo : null,
         meshy: req.service === 'meshy' ? req.meshy : null,
+        tripoStudio: req.provider === 'tripo-studio' ? (req.tripoStudio ?? null) : null,
         createdAtMs: clock.nowMs(),
         prompt: req.prompt ?? null,
         redoOf: req.redoOf ?? null,
@@ -320,12 +326,7 @@ export function createFakeProviders({
             : 'This job is already over.'
         );
       }
-      const message =
-        job.cancel === 'stop-waiting'
-          ? 'Stopped waiting for this model.'
-          : job.cancel === 'provider'
-            ? 'Cancelled before Meshy started it. Meshy refunds the credits.'
-            : 'Cancelled. Nothing was spent.';
+      const message = cancelMessage(job.cancel);
       const next = put({
         ...job,
         state: 'cancelled',
