@@ -275,7 +275,7 @@ async function handoffShots() {
   await batch.waitFor();
   await batch
     .getByRole('group', { name: 'Provider' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await board.waitForTimeout(300);
   await shot(board, 'batch-tripo');
@@ -669,7 +669,7 @@ async function coreShots() {
   await providers.getByRole('button', { name: 'By hand' }).click();
   await board
     .getByRole('group', { name: 'Settings card for' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await shot(board, 'send-by-hand');
   await board.getByRole('button', { name: 'Write the handoff folder' }).click();
