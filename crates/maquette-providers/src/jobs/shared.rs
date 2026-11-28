@@ -1,6 +1,7 @@
 //! What every job thread and command shares: the job list, the open
 //! workspace and the locks that keep its saved file whole.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -69,6 +70,13 @@ pub(super) struct Shared {
     /// at once cannot both pass the busy check or take the same id.
     pub(super) sending: Mutex<()>,
     pub(super) workspace: Mutex<Option<Workspace>>,
+    /// Projects whose `providers.json` could not be loaded as the workspace
+    /// opened (unreadable, damaged, from a newer Maquette), with why. The
+    /// job list holds none of their records, so nothing is saved for them
+    /// until the next open loads the file again: the file may read fine by
+    /// then, and a save from the empty list would wipe what it holds.
+    /// Emptied with the job list.
+    pub(super) frozen: Mutex<HashMap<String, String>>,
     /// The generation the last open gave out.
     pub(super) opened: AtomicU64,
     pub(super) on_event: Callback,
@@ -89,6 +97,15 @@ pub(super) struct Shared {
 impl Shared {
     pub(super) fn jobs(&self) -> MutexGuard<'_, Vec<Entry>> {
         self.jobs.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Why the saved jobs of `project` were not loaded, if they were not.
+    pub(super) fn frozen_reason(&self, project: &str) -> Option<String> {
+        self.frozen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(project)
+            .cloned()
     }
 
     pub(super) fn sending(&self) -> MutexGuard<'_, ()> {

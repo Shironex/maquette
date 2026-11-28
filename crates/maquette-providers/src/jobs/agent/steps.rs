@@ -193,6 +193,7 @@ impl ProviderJobs {
             task_id: report.task_id.trim().to_string(),
             ..report.clone()
         };
+        self.saves_ready(project)?;
         let key = JobKey::new(project, id);
         let now = now_ms();
         let mut held = None;

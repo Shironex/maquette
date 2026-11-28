@@ -22,11 +22,14 @@ mod steps;
 mod tests;
 #[cfg(test)]
 mod tests_gate;
+#[cfg(test)]
+mod tests_gate2;
 
 use steps::{progress, resumed_phase};
 
 use super::{
-    JobKey, JobState, Provider, ProviderJob, ProviderJobs, Stored, StudioChain, touch_asset, update,
+    JobKey, JobState, Provider, ProviderJob, ProviderJobs, Stored, StudioChain, ensure_writable,
+    touch_asset, update,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::studio::args::{StudioPlan, plan};
@@ -237,6 +240,17 @@ impl ProviderJobs {
             .collect()
     }
 
+    /// Refuses a call about a send of `project` while saving its records is
+    /// paused (see `store::unwritable`), so the agent stops and says so
+    /// instead of running a send whose reports never reach the disk.
+    fn saves_ready(&self, project: &str) -> StudioResult<()> {
+        let workspace = self
+            .shared
+            .workspace()
+            .ok_or_else(|| CoreError::Unavailable("Open a workspace first.".to_string()))?;
+        Ok(ensure_writable(&self.shared, &workspace, project)?)
+    }
+
     /// The Studio calls of a Tripo Studio job, its refs as absolute paths
     /// and its keys made from `nonce`, the one saved with the send.
     fn studio_plan(&self, job: &ProviderJob, nonce: &str) -> CoreResult<StudioPlan> {
@@ -260,6 +274,7 @@ impl ProviderJobs {
     /// Refused while another agent holds it and was heard from in the last
     /// [`STALE_CLAIM_MS`], unless `takeover`.
     pub fn claim_studio(&self, project: &str, id: &str, takeover: bool) -> StudioResult<Claimed> {
+        self.saves_ready(project)?;
         let key = JobKey::new(project, id);
         let now = now_ms();
         let claim = token(&key);
@@ -358,6 +373,7 @@ impl ProviderJobs {
         if credits.is_some_and(|c| !c.is_finite() || c < 0.0) {
             return Err(CoreError::Invalid("credits cannot be negative.".to_string()).into());
         }
+        self.saves_ready(project)?;
         let key = JobKey::new(project, id);
         let mut held = None;
         let mut asset = String::new();

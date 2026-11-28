@@ -111,7 +111,7 @@ impl ProviderJobs {
         }
         let manifest = project::load(&workspace.root, &workspace.config.layout, &request.project)?;
         let asset = assets::find(&manifest, &request.asset)?.clone();
-        ensure_writable(&workspace, &request.project)?;
+        ensure_writable(&self.shared, &workspace, &request.project)?;
         let file = version_file(&workspace, &request.project, &asset.id, request.version)
             .ok_or_else(|| {
                 CoreError::Invalid(format!("{} has no v{}.", asset.name, request.version))

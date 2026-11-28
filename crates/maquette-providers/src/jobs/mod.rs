@@ -39,6 +39,7 @@ mod store;
 mod tests;
 mod worker;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -80,7 +81,8 @@ pub const JOBS_FILE: &str = "providers.json";
 /// does (the new `tripo-studio` and `waiting-for-agent` names) is unreadable
 /// to it. A raised version would lock the older ones out of the files that
 /// hold none, and would not stop them overwriting the file they cannot read.
-/// This build keeps such a file as it is instead (see `store::unwritable`).
+/// This build keeps such a file as it is instead (see `store::unwritable`),
+/// and until a reopen when it could not load it.
 const FILE_VERSION: u32 = 1;
 /// Provider jobs running at once, across projects.
 pub const LANE_LIMIT: usize = 4;
@@ -260,6 +262,7 @@ impl ProviderJobs {
                 saves: Mutex::new(()),
                 sending: Mutex::new(()),
                 workspace: Mutex::new(None),
+                frozen: Mutex::new(HashMap::new()),
                 opened: AtomicU64::new(0),
                 on_event: Box::new(on_event),
                 secrets,
@@ -308,7 +311,19 @@ impl ProviderJobs {
             let Ok(dir) = workspace.project_dir(&manifest.id) else {
                 continue;
             };
-            let (mut saved, mut changed) = load(root, &dir);
+            let (mut saved, mut changed, failed) = load(root, &dir);
+            if let Some(reason) = failed {
+                tracing::warn!(
+                    project = manifest.id,
+                    reason,
+                    "the provider jobs were not loaded and stay as they are"
+                );
+                self.shared
+                    .frozen
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(manifest.id.clone(), reason);
+            }
             for stored in &mut saved {
                 // A job belongs to the project whose folder holds it, also
                 // in a project folder copied by hand.
@@ -380,6 +395,11 @@ impl ProviderJobs {
             entry.stop.stop();
         }
         jobs.clear();
+        self.shared
+            .frozen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         *self
             .shared
             .workspace

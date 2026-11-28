@@ -45,6 +45,7 @@ impl ProviderJobs {
             .shared
             .workspace()
             .ok_or_else(|| CoreError::Unavailable("Open a workspace first.".to_string()))?;
+        self.saves_ready(project)?;
         let stored = self
             .stored(project, id)
             .ok_or_else(|| crate::jobs::no_job(project, id))?;

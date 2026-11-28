@@ -990,9 +990,15 @@ queue, the settings, the ledger and the inbox.
   Studio cannot read a file holding a `tripo-studio` send (it reads no jobs, and its next save
   would replace the file and lose the task ids). `FILE_VERSION` stays 1: the new fields are
   optional, so older builds keep reading files with no Studio send, and a bump would not stop an
-  older build overwriting what it cannot read. This build never does that: a file that does not
-  parse or has a newer version is left as it is (`store::unwritable`), the project takes no new
-  send, split or retexture until it reads again, and the refusal says why.
+  older build overwriting what it cannot read. This build never does that: a file that cannot be
+  read, does not parse or has a newer version is left as it is. A project whose file failed to load
+  as the workspace opened is remembered (`Shared::frozen`) and saves nothing until the next open,
+  even when the file reads fine again by then, because its job list holds none of the records and a
+  save from it would wipe them; a reopen loads the restored file. A file that turns unreadable
+  while the workspace is open pauses saving until it reads again (the list still holds its
+  records). Either way the project takes no new send, split or retexture, and the agent calls
+  (claim, report, deliver, fail) answer with an error that saving is paused and why, so the agent
+  stops and tells the person (`store::unwritable`).
 - **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
   answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free. Only
   the agent that held the send may report after a cancel; a task first reported then writes its

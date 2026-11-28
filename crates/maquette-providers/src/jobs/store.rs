@@ -68,8 +68,13 @@ pub(super) fn resume_fixup(stored: &mut Stored) -> bool {
 /// computer.
 /// True as well when a folder was saved the older way, as an absolute
 /// path, so the file is written again in the new form.
-pub(super) fn load(root: &Path, project_dir: &Path) -> (Vec<Stored>, bool) {
-    let mut jobs = read(project_dir);
+/// The third part is why the file could not be loaded (see [`check`]), in
+/// which case the jobs are none and the caller keeps the project read only.
+pub(super) fn load(root: &Path, project_dir: &Path) -> (Vec<Stored>, bool, Option<String>) {
+    let (mut jobs, failed) = match check(project_dir) {
+        Ok(jobs) => (jobs, None),
+        Err(reason) => (Vec::new(), Some(reason)),
+    };
     let mut older = false;
     for stored in &mut jobs {
         let job = &mut stored.job;
@@ -78,7 +83,7 @@ pub(super) fn load(root: &Path, project_dir: &Path) -> (Vec<Stored>, bool) {
             job.handoff = Some(handoff_here(root, project_dir, &job.id, &recorded));
         }
     }
-    (jobs, older)
+    (jobs, older, failed)
 }
 
 /// Where a recorded handoff folder is on this computer. Files save it
@@ -97,70 +102,71 @@ fn handoff_here(root: &Path, project_dir: &Path, job: &str, recorded: &str) -> S
     if own.is_dir() { own } else { path }.display().to_string()
 }
 
-/// Why `providers.json` of a project must not be written over, or `None`
-/// when it can be: it is missing or empty, or this Maquette reads it. A
-/// file from a newer Maquette (a newer version, or a record this one does
-/// not know, such as a send kind it lacks) reads here as no jobs at all, and
-/// saving then would replace it and lose the task ids in it, which are
-/// credits already spent. So such a file is left as it is: its project
-/// keeps no new jobs and writes nothing until the file reads again.
-pub(super) fn unwritable(project_dir: &Path) -> Option<String> {
+/// Reads a project's `providers.json`: its jobs, or why this Maquette
+/// cannot (it cannot be read, is damaged, is from a newer Maquette, or holds
+/// a record this one does not know, such as a send kind it lacks). A missing
+/// or empty file holds no jobs.
+///
+/// A file this Maquette cannot read must not be written over: it would
+/// replace the task ids in it, which are credits already spent. And a job
+/// list loaded from it is empty, so even after the file reads again a save
+/// from that list would wipe its records: see [`Shared::frozen`].
+fn check(project_dir: &Path) -> Result<Vec<Stored>, String> {
     let path = project_dir.join(JOBS_FILE);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
-        Err(err) => return Some(format!("it cannot be read ({err})")),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("it cannot be read ({err})")),
     };
     if text.trim().is_empty() {
-        return None;
+        return Ok(Vec::new());
     }
     match serde_json::from_str::<JobsFile>(&text) {
-        Ok(file) if file.version <= FILE_VERSION => None,
-        Ok(file) => Some(format!(
+        Ok(file) if file.version <= FILE_VERSION => Ok(file.jobs),
+        Ok(file) => Err(format!(
             "it is from a newer Maquette (file version {})",
             file.version
         )),
-        Err(err) => Some(format!("this Maquette cannot read it ({err})")),
+        Err(err) => Err(format!("this Maquette cannot read it ({err})")),
     }
 }
 
-/// Refuses a change to the jobs of `project` while its file is one this
-/// Maquette cannot read (see [`unwritable`]).
-pub(super) fn ensure_writable(workspace: &Workspace, project: &str) -> CoreResult<()> {
+/// Why `providers.json` of `project` must not be written over right now, or
+/// `None` when it can be. Two cases: its records were not loaded when the
+/// workspace opened (kept until the next open, even if the file reads fine
+/// by then, because the job list holds none of them), or the file stopped
+/// being one this Maquette reads while the workspace was open (saves resume
+/// by themselves once it reads again, since the list holds its records).
+pub(super) fn unwritable(shared: &Shared, project: &str, project_dir: &Path) -> Option<String> {
+    if let Some(reason) = shared.frozen_reason(project) {
+        return Some(format!(
+            "its records could not be loaded when the workspace opened ({reason}) and have to              be loaded again, which a reopen does"
+        ));
+    }
+    check(project_dir).err()
+}
+
+/// Refuses a change to the jobs of `project` while saving them is paused
+/// (see [`unwritable`]). Every call an agent makes about a send passes
+/// here too, so the agent stops and tells the person instead of working
+/// on records that would never reach the disk.
+pub(super) fn ensure_writable(
+    shared: &Shared,
+    workspace: &Workspace,
+    project: &str,
+) -> CoreResult<()> {
     let dir = workspace.project_dir(project)?;
-    match unwritable(&dir) {
+    match unwritable(shared, project, &dir) {
         Some(reason) => {
-            tracing::warn!(project, reason, "the provider jobs are read only");
+            tracing::warn!(project, reason, "saving the provider jobs is paused");
             Err(CoreError::Unavailable(format!(
-                "The send records of {project} ({JOBS_FILE}) are kept as they are: {reason}. \
-                 Update Maquette, or restore the file from your sync history, then reopen the \
-                 workspace. Nothing can be sent from this project until then."
+                "Saving the send records of {project} ({JOBS_FILE}) is paused and they are kept \
+                 as they are: {reason}. Stop and tell the person to update Maquette, or restore \
+                 the file from the sync history, then reopen the workspace. Nothing can be sent \
+                 or recorded for this project until then."
             )))
         }
         None => Ok(()),
-    }
-}
-
-fn read(project_dir: &Path) -> Vec<Stored> {
-    let path = project_dir.join(JOBS_FILE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
-        Err(err) => {
-            tracing::warn!(error = %err, path = %path.display(), "could not read the provider jobs");
-            return Vec::new();
-        }
-    };
-    match serde_json::from_str::<JobsFile>(&text) {
-        Ok(file) if file.version <= FILE_VERSION => file.jobs,
-        Ok(_) => {
-            tracing::warn!(path = %path.display(), "provider jobs from a newer Maquette, ignored");
-            Vec::new()
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, path = %path.display(), "unreadable provider jobs");
-            Vec::new()
-        }
     }
 }
 
@@ -190,7 +196,7 @@ pub(super) fn persist(shared: &Shared, _saving: &Saving<'_>, jobs: &[Entry], pro
     let Ok(dir) = workspace.project_dir(project) else {
         return;
     };
-    if let Some(reason) = unwritable(&dir) {
+    if let Some(reason) = unwritable(shared, project, &dir) {
         tracing::warn!(
             project,
             reason,

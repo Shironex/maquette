@@ -321,7 +321,7 @@ fn prepare(
     workspace: &Workspace,
     request: &SplitRequest,
 ) -> CoreResult<(ProviderJob, PathBuf)> {
-    ensure_writable(workspace, &request.project)?;
+    ensure_writable(shared, workspace, &request.project)?;
     let found = find_model(
         shared,
         workspace,

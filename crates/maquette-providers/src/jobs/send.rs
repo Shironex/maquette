@@ -246,7 +246,7 @@ fn prepare(
 ) -> CoreResult<ProviderJob> {
     let manifest = project::load(&workspace.root, &workspace.config.layout, &request.project)?;
     let asset = assets::find(&manifest, &request.asset)?.clone();
-    ensure_writable(workspace, &request.project)?;
+    ensure_writable(shared, workspace, &request.project)?;
     let project_dir = workspace.project_dir(&request.project)?;
     if request.images.is_empty() {
         return Err(CoreError::Invalid(
