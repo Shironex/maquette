@@ -8,6 +8,18 @@ use serde_json::{Map, Value};
 
 use super::{DecodeError, Filter, Mode, decode_gltf_buffer};
 
+/// The most data an unpacked model may hold, over every buffer view
+/// together. A view's element count and size come from the file, and the
+/// vertex codec can expand about a thousand to one, so a few kilobytes of
+/// input could ask for gigabytes: the sum of what the views will decode to
+/// is checked before each view is decoded, and the model is refused when
+/// it passes this. Real models are far smaller (a million triangles is
+/// tens of megabytes), and the limit keeps the unpacking, which holds the
+/// file, the decoded data and the rewritten file at once, in a few GiB.
+pub const MAX_UNPACKED: usize = 512 << 20;
+/// How many bytes a view's own `byteLength` may promise beyond what its
+/// elements decode to (alignment padding).
+const LENGTH_SLACK: usize = 16;
 const EXTENSIONS: [&str; 2] = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
 const JSON_CHUNK: u32 = 0x4E4F_534A;
 const BIN_CHUNK: u32 = 0x004E_4942;
@@ -27,7 +39,8 @@ pub enum UnpackError {
     Invalid { view: usize, reason: &'static str },
     /// The compressed data of a buffer view is broken.
     Decode { view: usize, error: DecodeError },
-    /// The unpacked model is larger than a GLB can be.
+    /// The unpacked model is larger than [`MAX_UNPACKED`] or than a GLB can
+    /// be.
     TooLarge,
 }
 
@@ -52,7 +65,9 @@ impl fmt::Display for UnpackError {
             Self::Decode { view, error } => {
                 write!(f, "Buffer view {view} could not be decompressed: {error}.")
             }
-            Self::TooLarge => f.write_str("The unpacked model is too large for a GLB file."),
+            Self::TooLarge => f.write_str(
+                "The unpacked model would be larger than Maquette unpacks (512 MiB) or a GLB file can be.",
+            ),
         }
     }
 }
@@ -173,8 +188,14 @@ fn uses_meshopt(root: &Value) -> bool {
             .is_some_and(|views| views.iter().any(|v| view_extension(v).is_some()))
 }
 
-/// Decodes the compressed data a view's extension object describes.
-fn decode_view(index: usize, ext: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>, UnpackError> {
+/// Decodes the compressed data a view's extension object describes, when
+/// what it decodes to fits in `room` bytes.
+fn decode_view(
+    index: usize,
+    ext: &Value,
+    bin: Option<&[u8]>,
+    room: usize,
+) -> Result<Vec<u8>, UnpackError> {
     let invalid = |reason| UnpackError::Invalid {
         view: index,
         reason,
@@ -205,12 +226,26 @@ fn decode_view(index: usize, ext: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>,
         .checked_add(length)
         .and_then(|end| bin.get(offset..end))
         .ok_or(invalid("the compressed data runs past the end of the file"))?;
+    // Refused before decoding, which allocates what it decodes to.
+    let size = count.checked_mul(stride).ok_or(UnpackError::Decode {
+        view: index,
+        error: DecodeError::BadCount(count),
+    })?;
+    if size > room {
+        return Err(UnpackError::TooLarge);
+    }
     decode_gltf_buffer(source, count, stride, mode, filter)
         .map_err(|error| UnpackError::Decode { view: index, error })
 }
 
-/// The bytes of a plain view, which must live in the GLB's own buffer.
-fn plain_view(index: usize, view: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>, UnpackError> {
+/// The bytes of a plain view, which must live in the GLB's own buffer and
+/// fit in `room` bytes.
+fn plain_view(
+    index: usize,
+    view: &Value,
+    bin: Option<&[u8]>,
+    room: usize,
+) -> Result<Vec<u8>, UnpackError> {
     let invalid = |reason| UnpackError::Invalid {
         view: index,
         reason,
@@ -224,11 +259,14 @@ fn plain_view(index: usize, view: &Value, bin: Option<&[u8]>) -> Result<Vec<u8>,
         .map_or(Some(0), |_| uint(view, "byteOffset"));
     let offset = offset.ok_or(invalid("the byte offset is not a number"))?;
     let length = uint(view, "byteLength").ok_or(invalid("the length is missing"))?;
-    offset
+    let data = offset
         .checked_add(length)
         .and_then(|end| bin.get(offset..end))
-        .map(<[u8]>::to_vec)
-        .ok_or(invalid("the data runs past the end of the file"))
+        .ok_or(invalid("the data runs past the end of the file"))?;
+    if data.len() > room {
+        return Err(UnpackError::TooLarge);
+    }
+    Ok(data.to_vec())
 }
 
 /// Removes both meshopt names from `extensionsUsed` and
@@ -276,6 +314,11 @@ fn strip_view(view: &mut Value) {
 /// outside file, when a mode or filter is unknown or when the compressed
 /// data is broken.
 pub fn unpack_glb(bytes: &[u8]) -> Result<Option<Vec<u8>>, UnpackError> {
+    unpack_within(bytes, MAX_UNPACKED)
+}
+
+/// [`unpack_glb`] with the limit on the unpacked data given, for the tests.
+pub(crate) fn unpack_within(bytes: &[u8], limit: usize) -> Result<Option<Vec<u8>>, UnpackError> {
     let container = parse(bytes)?;
     // Writers pad the JSON chunk with spaces, some with zero bytes.
     let json = container.json;
@@ -297,18 +340,29 @@ pub fn unpack_glb(bytes: &[u8]) -> Result<Option<Vec<u8>>, UnpackError> {
     let mut bin = Vec::new();
     if let Some(views) = root.get_mut("bufferViews").and_then(Value::as_array_mut) {
         for (index, view) in views.iter_mut().enumerate() {
-            let data = match view_extension(view) {
-                Some(ext) => decode_view(index, ext, own)?,
-                None => plain_view(index, view, own)?,
-            };
             while !bin.len().is_multiple_of(4) {
                 bin.push(0);
             }
+            // What the views before this one hold, with room for the
+            // padding that follows what this one promises.
+            let room = limit.saturating_sub(bin.len().saturating_add(LENGTH_SLACK));
+            let data = match view_extension(view) {
+                Some(ext) => decode_view(index, ext, own, room)?,
+                None => plain_view(index, view, own, room)?,
+            };
             let declared = uint(view, "byteLength").unwrap_or(0);
             let (offset, mut length) = (bin.len(), data.len());
             bin.extend_from_slice(&data);
-            // A view may promise more than it decoded to: keep its size.
+            // A view may promise a little more than it decoded to (padding):
+            // keep its size. A bigger promise is not trusted, since it would
+            // make Maquette allocate whatever the file says.
             if declared > length && view_extension(view).is_some() {
+                if declared - length > LENGTH_SLACK {
+                    return Err(UnpackError::Invalid {
+                        view: index,
+                        reason: "the view's length is more than its elements need",
+                    });
+                }
                 bin.resize(offset + declared, 0);
                 length = declared;
             }

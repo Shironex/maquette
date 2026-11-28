@@ -6,7 +6,9 @@
 //! The decoder follows the reference implementation: the vertex codec
 //! (versions 0 and 1), the index codec (triangle lists) and the index
 //! sequence codec, with the five filters. It never panics: every malformed
-//! stream is a [`DecodeError`].
+//! stream is a [`DecodeError`]. Sizes that come from the file are checked
+//! before anything is allocated, and a rewritten GLB may not unpack to more
+//! than [`MAX_UNPACKED`] bytes over all its views.
 
 mod filters;
 mod glb;
@@ -22,8 +24,10 @@ mod vectors_filters;
 
 use std::fmt;
 
+#[cfg(test)]
+pub(crate) use glb::unpack_within;
 pub(crate) use glb::write_glb;
-pub use glb::{UnpackError, unpack_glb};
+pub use glb::{MAX_UNPACKED, UnpackError, unpack_glb};
 
 /// The largest decoded buffer, in bytes, that the decoder will allocate.
 const MAX_OUTPUT: usize = 1 << 30;

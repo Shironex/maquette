@@ -983,7 +983,9 @@ queue, the settings, the ledger and the inbox.
   `jobs/agent/steps.rs` checks each report (model, then rig, then retargets; one task per step).
   `jobs/agent/deliver.rs` reads the local `.glb`, unpacks meshopt with `maquette_glb::meshopt`
   (a Rust port of the reference decoder: Studio's downloads are meshopt compressed and the inbox
-  checks read the geometry), writes it with `write_inbox`, marks a character and settles.
+  checks read the geometry; the sizes a file claims are never trusted: all views together may
+  unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
+  character and settles.
 - **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
   answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free.
 - **Ledger.** `studio/credits.rs` is Tripo's reference table (HD 15, P1 35, P2 100; 2K +10, 4K

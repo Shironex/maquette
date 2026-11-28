@@ -3,6 +3,7 @@
 //! match the reference decoder, and nothing malformed panics.
 
 mod glb_tests;
+mod hostile_tests;
 
 use super::vectors::{self as v, hex};
 use super::vectors_filters as f;
