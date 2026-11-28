@@ -8,10 +8,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::save_tests::{
-    add_asset_in, lantern, open_jobs, saved_ids, unreadable_files, workspace_with_job,
-};
+use super::save_tests::{add_asset_in, lantern, saved_ids, unreadable_files, workspace_with_job};
 use super::tests::meshy_job;
+use super::unreadable_tests::open_jobs;
 use super::{JOBS_FILE, JobKey, ProviderJobs, SendRequest, update, update_saved};
 use maquette_model::project::{self, NewProject, ProjectTemplate};
 use maquette_model::workspace::WorkspaceConfig;
