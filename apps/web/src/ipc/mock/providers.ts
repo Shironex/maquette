@@ -25,6 +25,7 @@ import type {
   StudioChoice,
   WorkspaceConfig,
 } from '../client';
+import { needsKey, serviceOf } from './provider-service';
 import { over, studioOf } from './studio-of';
 import { clock } from '@/lib/clock';
 import type { Args } from './backend-options';
@@ -240,18 +241,9 @@ export function createFakeProviders({
       const p = project(req.project);
       if (req.items.length === 0) fail('invalid', 'Pick at least one asset to send.');
       if (req.items.length > 24) fail('invalid', 'A batch takes at most 24 assets.');
-      if (
-        req.provider !== 'by-hand' &&
-        req.provider !== 'tripo-studio' &&
-        !keyStore.has(req.provider)
-      )
+      if (needsKey(req.provider) && !keyStore.has(req.provider))
         fail('invalid', `Save a ${req.provider === 'tripo' ? 'Tripo' : 'Meshy'} API key first.`);
-      const service: ProviderId =
-        req.provider === 'by-hand'
-          ? req.service
-          : req.provider === 'tripo-studio'
-            ? 'tripo'
-            : req.provider;
+      const service = serviceOf(req.provider, req.service);
       // Checked whole before anything is written.
       const items = req.items.map(item => {
         const asset = assetOf(p, item.asset);
@@ -298,11 +290,7 @@ export function createFakeProviders({
       const p = project(req.project);
       const asset = assetOf(p, req.asset);
       if (req.images.length === 0) fail('invalid', 'Pick at least one image.');
-      if (
-        req.provider !== 'by-hand' &&
-        req.provider !== 'tripo-studio' &&
-        !keyStore.has(req.provider)
-      ) {
+      if (needsKey(req.provider) && !keyStore.has(req.provider)) {
         fail('invalid', `Save a ${req.provider === 'tripo' ? 'Tripo' : 'Meshy'} API key first.`);
       }
       const job = base({
