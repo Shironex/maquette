@@ -185,17 +185,19 @@ pub fn model_args(settings: &TripoStudioSettings, key: &str) -> Map<String, Valu
     args
 }
 
-/// Every call of the job `job` in `project`, with its images (absolute,
-/// front first) and their views.
+/// Every call of the job `job` in `project` (whose keys `nonce` makes
+/// unique to this send), with its images (absolute, front first) and their
+/// views.
 pub fn plan(
     project: &str,
     job: &str,
+    nonce: &str,
     settings: &TripoStudioSettings,
     images: &[PathBuf],
     views: &[String],
 ) -> StudioPlan {
     let (multi, views) = pick_views(images, views);
-    let key = idempotency_key(project, job, Step::Model);
+    let key = idempotency_key(project, job, nonce, Step::Model);
     let model = StudioCall {
         tool: if multi {
             MULTIVIEW_TO_MODEL
@@ -207,7 +209,7 @@ pub fn plan(
         fill: views.iter().map(|v| v.arg).collect(),
     };
     let rig = settings.rig.as_ref().map(|rig| {
-        let key = idempotency_key(project, job, Step::Rig);
+        let key = idempotency_key(project, job, nonce, Step::Rig);
         let mut args = Map::new();
         args.insert("idempotency_key".into(), json!(key));
         args.insert("topology".into(), json!(rig.topology));
@@ -224,7 +226,7 @@ pub fn plan(
         .iter()
         .flat_map(|rig| rig.animations.iter().map(move |m| (rig.topology, m)))
         .map(|(topology, motion)| {
-            let key = idempotency_key(project, job, Step::Retarget(motion_name(motion)));
+            let key = idempotency_key(project, job, nonce, Step::Retarget(motion_name(motion)));
             let mut args = Map::new();
             args.insert("idempotency_key".into(), json!(key));
             args.insert("motion_source".into(), json!("preset"));

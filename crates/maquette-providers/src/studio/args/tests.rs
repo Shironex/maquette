@@ -2,6 +2,8 @@ use super::*;
 use crate::presets::{PresetVariant, TripoGeometryQuality, TripoPreset, TripoTextureQuality};
 use crate::studio::settings::{StudioRigSpec, StudioRigging};
 
+const NONCE: &str = "00112233445566778899aabbccddeeff";
+
 fn prop(model: StudioModel) -> TripoStudioSettings {
     let mut s = TripoStudioSettings::from_preset(&TripoPreset::prop(), PresetVariant::Prop);
     s.model = model;
@@ -122,6 +124,7 @@ fn front_and_another_view_go_as_multiview() {
     let plan = plan(
         "p",
         "hero-1",
+        NONCE,
         &s,
         &paths(&["front", "left", "back"]),
         &views(&["front", "left", "back"]),
@@ -131,23 +134,29 @@ fn front_and_another_view_go_as_multiview() {
     assert_eq!(plan.views.len(), 3);
     assert_eq!(plan.views[1].path, PathBuf::from("/work/p/refs/left.png"));
     assert_eq!(plan.views[1].content_type, "image/png");
-    assert_eq!(plan.model.idempotency_key, "maq-p-hero-1-model");
-    assert_eq!(
-        plan.model.args["idempotency_key"],
-        json!("maq-p-hero-1-model")
-    );
+    let key = idempotency_key("p", "hero-1", NONCE, Step::Model);
+    assert_eq!(plan.model.idempotency_key, key);
+    assert_eq!(plan.model.args["idempotency_key"], json!(key));
 }
 
 #[test]
 fn one_image_or_no_front_goes_as_image_to_model() {
     let s = prop(StudioModel::HdV31);
-    let single = plan("p", "a-1", &s, &paths(&["front"]), &views(&["front"]));
+    let single = plan(
+        "p",
+        "a-1",
+        NONCE,
+        &s,
+        &paths(&["front"]),
+        &views(&["front"]),
+    );
     assert_eq!(single.model.tool, IMAGE_TO_MODEL);
     assert_eq!(single.model.fill, vec!["image_key"]);
     // Multiview needs the front: without one, the first image goes alone.
     let no_front = plan(
         "p",
         "a-1",
+        NONCE,
         &s,
         &paths(&["left", "back"]),
         &views(&["left", "back"]),
@@ -159,6 +168,7 @@ fn one_image_or_no_front_goes_as_image_to_model() {
     let other = plan(
         "p",
         "a-1",
+        NONCE,
         &s,
         &paths(&["front", "detail"]),
         &views(&["front", "other"]),
@@ -175,17 +185,27 @@ fn the_rig_and_each_clip_get_their_own_call_and_key() {
         spec: StudioRigSpec::ActorCore,
         animations: vec!["preset:idle".into(), "preset:biped:walk".into()],
     });
-    let plan = plan("p", "hero-1", &s, &paths(&["front"]), &views(&["front"]));
+    let plan = plan(
+        "p",
+        "hero-1",
+        NONCE,
+        &s,
+        &paths(&["front"]),
+        &views(&["front"]),
+    );
     let rig = plan.rig.expect("a rig call");
     assert_eq!(rig.tool, RIG_MODEL);
     assert_eq!(
         Value::Object(rig.args),
-        json!({ "idempotency_key": "maq-p-hero-1-rig", "topology": "biped", "spec": "actorcore" })
+        json!({ "idempotency_key": idempotency_key("p", "hero-1", NONCE, Step::Rig), "topology": "biped", "spec": "actorcore" })
     );
     assert_eq!(rig.fill, vec!["source_model_id"]);
     assert_eq!(plan.retarget.len(), 2);
     let idle = &plan.retarget[0];
-    assert_eq!(idle.call.idempotency_key, "maq-p-hero-1-retarget-idle");
+    assert_eq!(
+        idle.call.idempotency_key,
+        idempotency_key("p", "hero-1", NONCE, Step::Retarget("idle"))
+    );
     assert_eq!(idle.call.fill, vec!["source_model_id", "motion_id"]);
     assert_eq!(
         idle.lookup,
@@ -205,6 +225,7 @@ fn a_prop_has_no_rig_calls() {
     let plan = plan(
         "p",
         "crate-1",
+        NONCE,
         &prop(StudioModel::HdV31),
         &paths(&["front"]),
         &views(&["front"]),

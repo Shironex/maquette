@@ -196,7 +196,12 @@ fn cancel_mode(stored: &Stored) -> CancelMode {
 fn snapshot(stored: &Stored) -> ProviderJob {
     let mut job = stored.job.clone();
     job.cancel = cancel_mode(stored);
-    job.agent = stored.chain.studio.as_ref().map(model::StudioChain::run);
+    job.agent = stored
+        .chain
+        .studio
+        .as_ref()
+        .filter(|studio| studio.started())
+        .map(model::StudioChain::run);
     job
 }
 

@@ -25,15 +25,15 @@ use maquette_model::project::{self, NewProject, ProjectTemplate};
 use maquette_model::sends::{InboxAim, InboxPort, SendPorts};
 use maquette_model::workspace::{self, WorkspaceConfig};
 
-const PROJECT: &str = "moon-island";
-const MODEL_TASK: &str = "3f0c6a52-0000-4000-8000-000000000001";
-const MODEL_ID: &str = "7a1b2c3d-0000-4000-8000-000000000002";
-const RIG_TASK: &str = "3f0c6a52-0000-4000-8000-000000000003";
-const RIGGED_ID: &str = "7a1b2c3d-0000-4000-8000-000000000004";
+pub(super) const PROJECT: &str = "moon-island";
+pub(super) const MODEL_TASK: &str = "3f0c6a52-0000-4000-8000-000000000001";
+pub(super) const MODEL_ID: &str = "7a1b2c3d-0000-4000-8000-000000000002";
+pub(super) const RIG_TASK: &str = "3f0c6a52-0000-4000-8000-000000000003";
+pub(super) const RIGGED_ID: &str = "7a1b2c3d-0000-4000-8000-000000000004";
 
 /// An inbox that remembers the kinds it was told.
 #[derive(Default)]
-struct Inbox {
+pub(super) struct Inbox {
     kinds: Mutex<Vec<(String, AssetKind)>>,
 }
 
@@ -73,16 +73,16 @@ impl TextureBake for Inbox {
     }
 }
 
-struct World {
+pub(super) struct World {
     _dir: tempfile::TempDir,
-    root: PathBuf,
-    config: WorkspaceConfig,
-    jobs: ProviderJobs,
-    inbox: Arc<Inbox>,
+    pub(super) root: PathBuf,
+    pub(super) config: WorkspaceConfig,
+    pub(super) jobs: ProviderJobs,
+    pub(super) inbox: Arc<Inbox>,
 }
 
 impl World {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().expect("dir");
         let root = dir.path().to_path_buf();
         let config = workspace::create(&root, &WorkspaceConfig::default()).expect("workspace");
@@ -144,7 +144,7 @@ impl World {
         }
     }
 
-    fn send(&self, asset: &str, variant: PresetVariant, approval: bool) -> ProviderJob {
+    pub(super) fn send(&self, asset: &str, variant: PresetVariant, approval: bool) -> ProviderJob {
         let request = SendRequest {
             project: PROJECT.to_string(),
             asset: asset.to_string(),
@@ -163,23 +163,23 @@ impl World {
         self.jobs.send(&request, approval, approval).expect("send")
     }
 
-    fn glb(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub(super) fn glb(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let path = self.root.join(name);
         fs::write(&path, bytes).expect("glb");
         path
     }
 
-    fn asset_status(&self, asset: &str) -> AssetStatus {
+    pub(super) fn asset_status(&self, asset: &str) -> AssetStatus {
         let manifest = project::load(&self.root, &self.config.layout, PROJECT).expect("load");
         assets::find(&manifest, asset).expect("asset").status
     }
 
-    fn spends(&self) -> Vec<ledger::Spend> {
+    pub(super) fn spends(&self) -> Vec<ledger::Spend> {
         ledger::read(&self.root).expect("ledger").spends
     }
 }
 
-fn report(kind: StudioStepKind, task: &str, status: StudioTaskStatus) -> StudioReport {
+pub(super) fn report(kind: StudioStepKind, task: &str, status: StudioTaskStatus) -> StudioReport {
     StudioReport {
         kind,
         motion: None,
@@ -191,7 +191,7 @@ fn report(kind: StudioStepKind, task: &str, status: StudioTaskStatus) -> StudioR
     }
 }
 
-fn model_done() -> StudioReport {
+pub(super) fn model_done() -> StudioReport {
     StudioReport {
         model_id: Some(MODEL_ID.to_string()),
         ..report(StudioStepKind::Model, MODEL_TASK, StudioTaskStatus::Success)
@@ -255,9 +255,14 @@ fn claim_report_and_deliver_land_the_model_in_the_inbox() {
     assert_eq!(claimed.job.cancel, CancelMode::Agent);
     assert!(claimed.job.agent.as_ref().is_some_and(|a| a.claimed));
     assert_eq!(claimed.plan.model.tool, MULTIVIEW_TO_MODEL);
-    assert_eq!(
-        claimed.plan.model.idempotency_key,
-        format!("maq-{PROJECT}-{}-model", job.id)
+    assert!(
+        claimed
+            .plan
+            .model
+            .idempotency_key
+            .starts_with(&format!("maq-{PROJECT}-{}-", job.id)),
+        "{}",
+        claimed.plan.model.idempotency_key
     );
     assert!(claimed.plan.views[0].path.is_absolute());
     assert_eq!(world.asset_status("stone-lantern"), AssetStatus::Running);

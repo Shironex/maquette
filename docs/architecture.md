@@ -966,10 +966,14 @@ queue, the settings, the ledger and the inbox.
   `geometry_quality` on v3.1 only, quad and symmetry where the model takes them, no parts), the
   rig and one retarget per clip. A Maquette clip preset (`preset:walk`) carries a `lookup` the
   agent resolves with `tripo_list_motion_presets`; a Studio motion id passes as it is.
-- **Keys.** `studio/keys.rs`: one idempotency key per step, `maq-<project>-<job>-model`, `-rig`
-  and `-retarget-<clip>`, sanitized with `naming::part` and at most 128 characters. The key is a
-  function of the job alone, so every claim, retry and restart hands out the same key and Studio
-  returns the first task instead of charging again.
+- **Keys.** `studio/keys.rs`: one idempotency key per step, `maq-<project>-<job>-<hash>-model`,
+  `-rig` and `-retarget-<clip>`, with short `naming::part` prefixes and at most 128 characters. The
+  hash covers the project, the job id and a random nonce made when the send is created and saved
+  in `Chain::studio`, because a job id alone is not unique (ids are numbered again after Clear
+  finished or pruning, and two workspaces can share one Tripo account). Every claim, takeover and
+  restart of one send hands out the same keys, so Studio returns the first task instead of
+  charging again. A retry or redo is a new send with a new nonce and new keys: replaying the key
+  of a failed task would only return the failed task.
 - **States.** A send from the app (consent) or an approved agent send becomes
   `WaitingForAgent`; `pump` never starts it. `claim_studio` (`jobs/agent.rs`) moves it to
   `Running` and returns a claim token; the token and the reported steps (task id, status, model

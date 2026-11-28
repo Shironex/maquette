@@ -113,6 +113,7 @@ fn record(
     let key = idempotency_key(
         &job.project,
         &job.id,
+        &studio.nonce,
         match (report.kind, motion.as_deref()) {
             (StudioStepKind::Model, _) => Step::Model,
             (StudioStepKind::Rig, _) => Step::Rig,

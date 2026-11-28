@@ -409,6 +409,13 @@ pub(super) struct Chain {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct StudioChain {
+    /// Random, made when the send was created and kept with it: the
+    /// idempotency keys are made from it, so they stay the same across a
+    /// restart, a claim again and a takeover, and no other send, even of a
+    /// job id used before, shares them. Empty only on a record from before
+    /// it; the first claim fills it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(super) nonce: String,
     /// The token the agent that holds the job passes back; `None` while no
     /// agent holds it.
     pub(super) claim: Option<String>,
@@ -419,6 +426,20 @@ pub(super) struct StudioChain {
 }
 
 impl StudioChain {
+    /// A chain for a send just created, with its nonce.
+    pub(super) fn new() -> Self {
+        Self {
+            nonce: crate::studio::keys::new_nonce(),
+            ..Self::default()
+        }
+    }
+
+    /// True once an agent has claimed the send or reported a task: before
+    /// that the chain holds only the nonce, and the job has no run to show.
+    pub(super) fn started(&self) -> bool {
+        self.claimed_at_ms.is_some() || self.claim.is_some() || !self.steps.is_empty()
+    }
+
     pub(super) fn run(&self) -> AgentRun {
         AgentRun {
             claimed: self.claim.is_some(),
@@ -462,9 +483,13 @@ fn saved_job<S: serde::Serializer>(job: &ProviderJob, out: S) -> Result<S::Ok, S
 impl Stored {
     /// A job sent now: numbered in its project.
     pub(super) fn new(job: ProviderJob) -> Self {
+        let mut chain = Chain::default();
+        if job.provider == Provider::TripoStudio {
+            chain.studio = Some(StudioChain::new());
+        }
         Self {
             job,
-            chain: Chain::default(),
+            chain,
             scope: IdScope::Project,
         }
     }

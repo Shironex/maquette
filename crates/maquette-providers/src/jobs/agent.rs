@@ -20,6 +20,8 @@ mod deliver;
 mod steps;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_gate;
 
 use steps::{progress, resumed_phase};
 
@@ -28,6 +30,7 @@ use super::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::studio::args::{StudioPlan, plan};
+use crate::studio::keys::new_nonce;
 use crate::studio::{StudioStepKind, StudioTaskStatus, TripoStudioSettings};
 use maquette_base::history::now_ms;
 use maquette_model::assets::AssetStatus;
@@ -203,8 +206,9 @@ impl ProviderJobs {
             .collect()
     }
 
-    /// The Studio calls of a Tripo Studio job, its refs as absolute paths.
-    pub fn studio_plan(&self, job: &ProviderJob) -> CoreResult<StudioPlan> {
+    /// The Studio calls of a Tripo Studio job, its refs as absolute paths
+    /// and its keys made from `nonce`, the one saved with the send.
+    fn studio_plan(&self, job: &ProviderJob, nonce: &str) -> CoreResult<StudioPlan> {
         let workspace = self
             .shared
             .workspace()
@@ -214,6 +218,7 @@ impl ProviderJobs {
         Ok(plan(
             &job.project,
             &job.id,
+            nonce,
             &settings_of(job),
             &images,
             &job.views,
@@ -229,6 +234,7 @@ impl ProviderJobs {
         let claim = token(&key);
         let mut held = None;
         let mut took_over = false;
+        let mut nonce = String::new();
         let changed = update(&self.shared, &key, true, |stored| {
             let job = &stored.job;
             if job.provider != Provider::TripoStudio {
@@ -264,7 +270,11 @@ impl ProviderJobs {
                     )));
                 }
             }
-            let studio = stored.chain.studio.get_or_insert_with(StudioChain::default);
+            let studio = stored.chain.studio.get_or_insert_with(StudioChain::new);
+            if studio.nonce.is_empty() {
+                studio.nonce = new_nonce();
+            }
+            nonce.clone_from(&studio.nonce);
             studio.claim = Some(claim.clone());
             studio.claimed_at_ms = Some(now);
             studio.seen_ms = Some(now);
@@ -290,7 +300,7 @@ impl ProviderJobs {
             None,
             AssetStatus::Running,
         );
-        let plan = self.studio_plan(&job)?;
+        let plan = self.studio_plan(&job, &nonce)?;
         Ok(Claimed {
             job,
             claim,
