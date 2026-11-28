@@ -1,7 +1,7 @@
 //! What every job thread and command shares: the job list, the open
 //! workspace and the locks that keep its saved file whole.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -70,13 +70,23 @@ pub(super) struct Shared {
     /// at once cannot both pass the busy check or take the same id.
     pub(super) sending: Mutex<()>,
     pub(super) workspace: Mutex<Option<Workspace>>,
-    /// Projects whose `providers.json` could not be loaded as the workspace
-    /// opened (unreadable, damaged, from a newer Maquette), with why. The
-    /// job list holds none of their records, so nothing is saved for them
-    /// until the next open loads the file again: the file may read fine by
-    /// then, and a save from the empty list would wipe what it holds.
-    /// Emptied with the job list.
+    /// Projects whose `providers.json` could not be loaded (unreadable,
+    /// damaged, from a newer Maquette), with why: as the workspace opened,
+    /// or on the first touch of a project that was not there then (see
+    /// `loaded`). The job list holds none of their records, so nothing is
+    /// saved for them until the next open loads the file again: the file
+    /// may read fine by then, and a save from the empty list would wipe
+    /// what it holds. Emptied with the job list.
     pub(super) frozen: Mutex<HashMap<String, String>>,
+    /// Projects whose records the job list holds, or that are in `frozen`:
+    /// every project the open found, and those loaded on first touch since.
+    /// A project outside it (its manifest failed to read at open, or its
+    /// folder arrived by sync while the workspace was open) has records on
+    /// disk the list does not hold, so nothing is saved for it until
+    /// `store::ensure_loaded` has read them into the list under the saving
+    /// lock; saving first would replace them with the new job alone.
+    /// Emptied with the job list.
+    pub(super) loaded: Mutex<HashSet<String>>,
     /// The generation the last open gave out.
     pub(super) opened: AtomicU64,
     pub(super) on_event: Callback,
@@ -106,6 +116,37 @@ impl Shared {
             .unwrap_or_else(|p| p.into_inner())
             .get(project)
             .cloned()
+    }
+
+    /// True once the records of `project` are in the job list (or it is
+    /// frozen), so a save of it cannot replace records it does not hold.
+    pub(super) fn is_loaded(&self, project: &str) -> bool {
+        self.loaded
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(project)
+    }
+
+    /// Records that `project` is loaded. False when it already was.
+    pub(super) fn mark_loaded(&self, project: &str) -> bool {
+        self.loaded
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(project.to_string())
+    }
+
+    /// Keeps `project` read only until the next open, because its records
+    /// could not be loaded for `reason`.
+    pub(super) fn freeze(&self, project: &str, reason: String) {
+        tracing::warn!(
+            project,
+            reason,
+            "the provider jobs were not loaded and stay as they are"
+        );
+        self.frozen
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(project.to_string(), reason);
     }
 
     pub(super) fn sending(&self) -> MutexGuard<'_, ()> {

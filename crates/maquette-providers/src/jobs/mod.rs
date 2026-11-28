@@ -17,6 +17,8 @@ mod ids;
 #[cfg(test)]
 mod key_tests;
 mod landed;
+#[cfg(test)]
+mod load_tests;
 mod model;
 mod owner;
 mod records;
@@ -39,7 +41,7 @@ mod store;
 mod tests;
 mod worker;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,8 +71,8 @@ pub use split::{SplitRequest, SplitSource};
 use model::{Chain, JobsFile, Stored, StudioChain};
 use shared::{Entry, Saving, Shared, Workspace};
 use store::{
-    ensure_writable, load, no_job, persist, resume_fixup, touch_asset, touch_in, update, update_in,
-    update_with,
+    ensure_loaded, ensure_writable, load_project, no_job, persist, touch_asset, touch_in, update,
+    update_in, update_saved, update_with,
 };
 use worker::pump;
 
@@ -263,6 +265,7 @@ impl ProviderJobs {
                 sending: Mutex::new(()),
                 workspace: Mutex::new(None),
                 frozen: Mutex::new(HashMap::new()),
+                loaded: Mutex::new(HashSet::new()),
                 opened: AtomicU64::new(0),
                 on_event: Box::new(on_event),
                 secrets,
@@ -311,31 +314,11 @@ impl ProviderJobs {
             let Ok(dir) = workspace.project_dir(&manifest.id) else {
                 continue;
             };
-            let (mut saved, mut changed, failed) = load(root, &dir);
+            let (saved, changed, failed) = load_project(root, &dir, &manifest.id);
             if let Some(reason) = failed {
-                tracing::warn!(
-                    project = manifest.id,
-                    reason,
-                    "the provider jobs were not loaded and stay as they are"
-                );
-                self.shared
-                    .frozen
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(manifest.id.clone(), reason);
+                self.shared.freeze(&manifest.id, reason);
             }
-            for stored in &mut saved {
-                // A job belongs to the project whose folder holds it, also
-                // in a project folder copied by hand.
-                let moved = stored.job.project != manifest.id;
-                stored.job.project.clone_from(&manifest.id);
-                let baking = split_bake::resume(stored);
-                changed |= resume_fixup(stored) || moved || baking;
-            }
-            // Ids are kept as they were saved, whichever numbering made
-            // them: another project may hold the same one. Only inside one
-            // project must each be a job of its own.
-            changed |= ids::make_unique(&mut saved, &ids::handoff_names(&dir));
+            self.shared.mark_loaded(&manifest.id);
             if changed {
                 touched.push(manifest.id.clone());
             }
@@ -400,6 +383,11 @@ impl ProviderJobs {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clear();
+        self.shared
+            .loaded
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         *self
             .shared
             .workspace
@@ -414,6 +402,26 @@ impl ProviderJobs {
             .filter(|e| project.is_none_or(|p| e.stored.job.project == p))
             .map(|e| snapshot(&e.stored))
             .collect()
+    }
+
+    /// Loads the records of `project` the open did not hold (see
+    /// `store::ensure_loaded`) and starts what that resumed.
+    fn load_records(&self, project: &str) -> CoreResult<()> {
+        if ensure_loaded(&self.shared, project)? {
+            pump(&self.shared);
+        }
+        Ok(())
+    }
+
+    /// [`ProviderJobs::load_records`], then refuses while saving the jobs
+    /// of `project` is paused (see `store::unwritable`).
+    fn ensure_saves(&self, project: &str) -> CoreResult<()> {
+        self.load_records(project)?;
+        let workspace = self
+            .shared
+            .workspace()
+            .ok_or_else(|| CoreError::Unavailable("Open a workspace first.".to_string()))?;
+        ensure_writable(&self.shared, &workspace, project)
     }
 
     /// The job `id` of `project`.

@@ -14,7 +14,7 @@ use super::{
 use crate::error::{CoreError, CoreResult};
 use crate::jobs::records::write_inbox;
 use crate::jobs::{
-    JobKey, JobState, Provider, ProviderJobs, Stored, Workspace, is_glb, touch_asset, update,
+    JobKey, JobState, Provider, ProviderJobs, Stored, Workspace, is_glb, touch_asset, update_saved,
 };
 use crate::presets::PresetVariant;
 use crate::studio::settings::motion_name;
@@ -100,7 +100,7 @@ impl ProviderJobs {
             None,
             AssetStatus::Review,
         );
-        let changed = update(&self.shared, &key, true, |stored| {
+        let changed = update_saved(&self.shared, &key, |stored| {
             // Checked again: a cancel may have come in while the file landed.
             if let Err(err) = Self::check_delivery(stored, claim) {
                 if let StudioError::Held(message) = &err {

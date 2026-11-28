@@ -24,7 +24,7 @@ use maquette_model::sends::{InboxAim, InboxPort, SendPorts};
 use maquette_model::workspace::{self, WorkspaceConfig};
 
 /// Ports no test here reaches.
-struct Unused;
+pub(super) struct Unused;
 
 impl InboxPort for Unused {
     fn set_kind(&self, _: &Path, _: &WorkspaceConfig, _: &str, _: AssetKind) -> CoreResult<()> {
@@ -73,7 +73,7 @@ fn one_job(root: &Path) -> (ProviderJobs, WorkspaceConfig, PathBuf) {
 }
 
 /// Makes a workspace at `root` with the saved job of [`one_job`].
-fn workspace_with_job(root: &Path) -> (WorkspaceConfig, PathBuf) {
+pub(super) fn workspace_with_job(root: &Path) -> (WorkspaceConfig, PathBuf) {
     let config = workspace::create(root, &WorkspaceConfig::default()).expect("workspace");
     let manifest = project::create(
         root,
@@ -98,7 +98,7 @@ fn workspace_with_job(root: &Path) -> (WorkspaceConfig, PathBuf) {
     (config, path)
 }
 
-fn saved_ids(path: &Path) -> Vec<String> {
+pub(super) fn saved_ids(path: &Path) -> Vec<String> {
     let file: Value = serde_json::from_str(&fs::read_to_string(path).expect("read")).expect("json");
     file["jobs"]
         .as_array()
@@ -109,7 +109,7 @@ fn saved_ids(path: &Path) -> Vec<String> {
 }
 
 /// The saved job of [`one_job`]: `lantern-1` of `moon-island`.
-fn lantern() -> JobKey {
+pub(super) fn lantern() -> JobKey {
     JobKey::new("moon-island", "lantern-1")
 }
 
@@ -266,8 +266,13 @@ fn a_job_thread_of_a_closed_workspace_cannot_save_onto_the_next_one() {
 
 /// Adds the asset `stone-lantern` with a front ref to `moon-island`.
 fn add_asset(root: &Path, config: &WorkspaceConfig) -> SendRequest {
+    add_asset_in(root, config, "moon-island")
+}
+
+/// [`add_asset`] for the project `id`.
+pub(super) fn add_asset_in(root: &Path, config: &WorkspaceConfig, id: &str) -> SendRequest {
     let mut asset = String::new();
-    project::modify(root, &config.layout, "moon-island", |m| {
+    project::modify(root, &config.layout, id, |m| {
         asset = assets::add(
             m,
             NewAsset {
@@ -280,13 +285,13 @@ fn add_asset(root: &Path, config: &WorkspaceConfig) -> SendRequest {
         Ok(())
     })
     .expect("asset");
-    let refs = project::dir(root, &config.layout, "moon-island")
+    let refs = project::dir(root, &config.layout, id)
         .expect("dir")
         .join("refs");
     fs::create_dir_all(&refs).expect("refs");
     fs::write(refs.join("front.png"), b"\x89PNG\r\n\x1a\nfake").expect("image");
     SendRequest {
-        project: "moon-island".to_string(),
+        project: id.to_string(),
         asset,
         provider: Provider::ByHand,
         service: ProviderId::Tripo,
@@ -325,7 +330,7 @@ fn a_send_read_before_a_switch_does_not_queue_in_the_next_workspace() {
 
 /// What a file of `providers.json` that this Maquette cannot read looks
 /// like: a newer file version, a record kind it lacks, and plain damage.
-fn unreadable_files() -> [(&'static str, String); 3] {
+pub(super) fn unreadable_files() -> [(&'static str, String); 3] {
     let stored = serde_json::to_value(meshy_job("failed", json!({}))).expect("stored");
     let mut newer_kind = stored.clone();
     newer_kind["job"]["provider"] = json!("a-send-kind-from-the-future");
@@ -411,7 +416,7 @@ fn a_missing_or_empty_jobs_file_is_written() {
 }
 
 /// Jobs on the workspace `root`, as the app opens it.
-fn open_jobs(root: &Path, config: &WorkspaceConfig) -> ProviderJobs {
+pub(super) fn open_jobs(root: &Path, config: &WorkspaceConfig) -> ProviderJobs {
     let unused = Arc::new(Unused);
     let jobs = ProviderJobs::new(
         Arc::new(MemoryStore::default()),

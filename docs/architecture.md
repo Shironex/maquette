@@ -994,11 +994,19 @@ queue, the settings, the ledger and the inbox.
   read, does not parse or has a newer version is left as it is. A project whose file failed to load
   as the workspace opened is remembered (`Shared::frozen`) and saves nothing until the next open,
   even when the file reads fine again by then, because its job list holds none of the records and a
-  save from it would wipe them; a reopen loads the restored file. A file that turns unreadable
+  save from it would wipe them; a reopen loads the restored file. A project the open never loaded
+  (its manifest failed to read then, or its folder arrived by sync while the workspace was open) is
+  not in `Shared::loaded`: on its first touch (send, split, retexture, cancel, deny, withdraw, an
+  agent call or any save) `store::ensure_loaded` reads its `providers.json` into the job list under
+  the saving lock, with the checks and fix-ups the open applies, and only then does the call go on.
+  When that load fails the project is frozen like one that failed at open. A project whose manifest
+  still cannot be read is not loaded and nothing is saved for it. A file that turns unreadable
   while the workspace is open pauses saving until it reads again (the list still holds its
-  records). Either way the project takes no new send, split or retexture, and the agent calls
-  (claim, report, deliver, fail) answer with an error that saving is paused and why, so the agent
-  stops and tells the person (`store::unwritable`).
+  records). Either way the project takes no new send, split or retexture, cancel, deny and withdraw
+  refuse, and the agent calls (claim, report, deliver, fail) answer with an error that saving is
+  paused and why, so the agent stops and tells the person (`store::unwritable`). An agent call whose
+  change was made but not written (saving paused after the check, or a failed write) answers with
+  that error too (`store::update_saved`); the change stays in memory and is written by the next save.
 - **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
   answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free. Only
   the agent that held the send may report after a cancel; a task first reported then writes its

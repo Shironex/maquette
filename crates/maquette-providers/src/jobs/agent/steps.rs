@@ -8,7 +8,7 @@ use super::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::jobs::{
-    JobKey, JobPhase, JobState, Provider, ProviderJob, ProviderJobs, StudioChain, update,
+    JobKey, JobPhase, JobState, Provider, ProviderJob, ProviderJobs, StudioChain, update_saved,
 };
 use crate::studio::keys::{Step, idempotency_key};
 use crate::studio::settings::motion_name;
@@ -199,7 +199,7 @@ impl ProviderJobs {
         let mut held = None;
         let mut cancel_tasks = Vec::new();
         let mut cancelled = false;
-        let changed = update(&self.shared, &key, true, |stored| {
+        let changed = update_saved(&self.shared, &key, |stored| {
             if stored.job.provider != Provider::TripoStudio {
                 return Err(not_studio(&stored.job));
             }

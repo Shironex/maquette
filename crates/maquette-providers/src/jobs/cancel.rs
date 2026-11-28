@@ -117,6 +117,9 @@ impl ProviderJobs {
     }
 
     fn stop_job(&self, key: &JobKey, how: Stop) -> CoreResult<ProviderJob> {
+        // Refused while saving is paused: the change would reach memory and
+        // skip the file, and a Meshy cancel would be sent for nothing.
+        self.ensure_saves(&key.project)?;
         let (stored, stop) = {
             let jobs = self.shared.jobs();
             let entry = jobs

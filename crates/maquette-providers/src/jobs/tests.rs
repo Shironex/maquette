@@ -6,7 +6,8 @@ use serde_json::json;
 use super::cancel::{Stop, WITHDRAWN, mark_stopped, stopped};
 use super::owner::match_job;
 use super::spend;
-use super::{CancelMode, JobState, Stored, cancel_mode, resume_fixup};
+use super::store::resume_fixup;
+use super::{CancelMode, JobState, Stored, cancel_mode};
 use crate::ledger::SpendOutcome;
 
 #[test]

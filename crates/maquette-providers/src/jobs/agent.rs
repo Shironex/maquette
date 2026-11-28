@@ -28,8 +28,8 @@ mod tests_gate2;
 use steps::{progress, resumed_phase};
 
 use super::{
-    JobKey, JobState, Provider, ProviderJob, ProviderJobs, Stored, StudioChain, ensure_writable,
-    touch_asset, update,
+    JobKey, JobState, Provider, ProviderJob, ProviderJobs, Stored, StudioChain, touch_asset,
+    update_saved,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::studio::args::{StudioPlan, plan};
@@ -244,11 +244,7 @@ impl ProviderJobs {
     /// paused (see `store::unwritable`), so the agent stops and says so
     /// instead of running a send whose reports never reach the disk.
     fn saves_ready(&self, project: &str) -> StudioResult<()> {
-        let workspace = self
-            .shared
-            .workspace()
-            .ok_or_else(|| CoreError::Unavailable("Open a workspace first.".to_string()))?;
-        Ok(ensure_writable(&self.shared, &workspace, project)?)
+        Ok(self.ensure_saves(project)?)
     }
 
     /// The Studio calls of a Tripo Studio job, its refs as absolute paths
@@ -281,7 +277,7 @@ impl ProviderJobs {
         let mut held = None;
         let mut took_over = false;
         let mut nonce = String::new();
-        let changed = update(&self.shared, &key, true, |stored| {
+        let changed = update_saved(&self.shared, &key, |stored| {
             let job = &stored.job;
             if job.provider != Provider::TripoStudio {
                 return Err(not_studio(job));
@@ -377,7 +373,7 @@ impl ProviderJobs {
         let key = JobKey::new(project, id);
         let mut held = None;
         let mut asset = String::new();
-        let changed = update(&self.shared, &key, true, |stored| {
+        let changed = update_saved(&self.shared, &key, |stored| {
             if stored.job.provider != Provider::TripoStudio {
                 return Err(not_studio(&stored.job));
             }
