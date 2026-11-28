@@ -279,6 +279,37 @@ fn two_records_of_one_project_sharing_an_id_get_ids_of_their_own() {
 }
 
 #[test]
+fn a_studio_send_with_tasks_keeps_its_id_while_it_waits_for_an_agent() {
+    let record = |state: &str, created: f64| {
+        let mut stored = meshy_job(state, json!({}));
+        stored.job.created_at_ms = created;
+        stored
+    };
+    // The older send has no task; the newer one waits for an agent with a
+    // model task reported, so it keeps the id although it is the newer.
+    let mut studio = record("waiting-for-agent", 2.0);
+    studio.job.provider = Provider::TripoStudio;
+    studio.chain = serde_json::from_value(json!({
+        "studio": { "nonce": "n", "steps": [{
+            "kind": "model", "key": "k", "taskId": "t", "status": "running", "updatedAtMs": 1.0
+        }] }
+    }))
+    .expect("chain");
+    let mut jobs = vec![record("failed", 1.0), studio];
+    assert!(make_unique(&mut jobs, &[]));
+    let ids: Vec<&str> = jobs.iter().map(|s| s.job.id.as_str()).collect();
+    assert_eq!(ids, ["lantern-2", "lantern-1"]);
+
+    // With no step reported there is nothing to protect: the older keeps it.
+    let mut idle = record("waiting-for-agent", 2.0);
+    idle.job.provider = Provider::TripoStudio;
+    let mut jobs = vec![record("failed", 1.0), idle];
+    assert!(make_unique(&mut jobs, &[]));
+    let ids: Vec<&str> = jobs.iter().map(|s| s.job.id.as_str()).collect();
+    assert_eq!(ids, ["lantern-1", "lantern-2"]);
+}
+
+#[test]
 fn models_landing_at_once_under_one_id_each_get_a_file_of_their_own() {
     use std::sync::{Arc, Barrier};
 
