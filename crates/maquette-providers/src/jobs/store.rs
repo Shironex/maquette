@@ -97,6 +97,50 @@ fn handoff_here(root: &Path, project_dir: &Path, job: &str, recorded: &str) -> S
     if own.is_dir() { own } else { path }.display().to_string()
 }
 
+/// Why `providers.json` of a project must not be written over, or `None`
+/// when it can be: it is missing or empty, or this Maquette reads it. A
+/// file from a newer Maquette (a newer version, or a record this one does
+/// not know, such as a send kind it lacks) reads here as no jobs at all, and
+/// saving then would replace it and lose the task ids in it, which are
+/// credits already spent. So such a file is left as it is: its project
+/// keeps no new jobs and writes nothing until the file reads again.
+pub(super) fn unwritable(project_dir: &Path) -> Option<String> {
+    let path = project_dir.join(JOBS_FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+        Err(err) => return Some(format!("it cannot be read ({err})")),
+    };
+    if text.trim().is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<JobsFile>(&text) {
+        Ok(file) if file.version <= FILE_VERSION => None,
+        Ok(file) => Some(format!(
+            "it is from a newer Maquette (file version {})",
+            file.version
+        )),
+        Err(err) => Some(format!("this Maquette cannot read it ({err})")),
+    }
+}
+
+/// Refuses a change to the jobs of `project` while its file is one this
+/// Maquette cannot read (see [`unwritable`]).
+pub(super) fn ensure_writable(workspace: &Workspace, project: &str) -> CoreResult<()> {
+    let dir = workspace.project_dir(project)?;
+    match unwritable(&dir) {
+        Some(reason) => {
+            tracing::warn!(project, reason, "the provider jobs are read only");
+            Err(CoreError::Unavailable(format!(
+                "The send records of {project} ({JOBS_FILE}) are kept as they are: {reason}. \
+                 Update Maquette, or restore the file from your sync history, then reopen the \
+                 workspace. Nothing can be sent from this project until then."
+            )))
+        }
+        None => Ok(()),
+    }
+}
+
 fn read(project_dir: &Path) -> Vec<Stored> {
     let path = project_dir.join(JOBS_FILE);
     let text = match fs::read_to_string(&path) {
@@ -146,6 +190,14 @@ pub(super) fn persist(shared: &Shared, _saving: &Saving<'_>, jobs: &[Entry], pro
     let Ok(dir) = workspace.project_dir(project) else {
         return;
     };
+    if let Some(reason) = unwritable(&dir) {
+        tracing::warn!(
+            project,
+            reason,
+            "not saving the provider jobs: the file is not ours to replace"
+        );
+        return;
+    }
     let mine: Vec<Stored> = jobs
         .iter()
         .filter(|e| e.stored.job.project == project)

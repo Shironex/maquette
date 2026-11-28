@@ -7,7 +7,7 @@ use super::ids::next_id;
 use super::{
     BatchFailure, BatchRequest, BatchSent, CancelMode, Entry, JobKey, JobState, MAX_BATCH,
     MAX_IMAGES, Provider, ProviderEvent, ProviderJob, ProviderJobs, SendRequest, Shared, Stored,
-    Workspace, api_key, persist, pump, snapshot, touch_asset, update,
+    Workspace, api_key, ensure_writable, persist, pump, snapshot, touch_asset, update,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::handoff::Handoff;
@@ -246,6 +246,7 @@ fn prepare(
 ) -> CoreResult<ProviderJob> {
     let manifest = project::load(&workspace.root, &workspace.config.layout, &request.project)?;
     let asset = assets::find(&manifest, &request.asset)?.clone();
+    ensure_writable(workspace, &request.project)?;
     let project_dir = workspace.project_dir(&request.project)?;
     if request.images.is_empty() {
         return Err(CoreError::Invalid(

@@ -68,11 +68,19 @@ pub use split::{SplitRequest, SplitSource};
 use model::{Chain, JobsFile, Stored, StudioChain};
 use shared::{Entry, Saving, Shared, Workspace};
 use store::{
-    load, no_job, persist, resume_fixup, touch_asset, touch_in, update, update_in, update_with,
+    ensure_writable, load, no_job, persist, resume_fixup, touch_asset, touch_in, update, update_in,
+    update_with,
 };
 use worker::pump;
 
 pub const JOBS_FILE: &str = "providers.json";
+/// The version of `providers.json`. Not raised for the Tripo Studio records:
+/// their fields are optional and left out of every other record, so an older
+/// Maquette still reads a file that holds no Studio send, and only one that
+/// does (the new `tripo-studio` and `waiting-for-agent` names) is unreadable
+/// to it. A raised version would lock the older ones out of the files that
+/// hold none, and would not stop them overwriting the file they cannot read.
+/// This build keeps such a file as it is instead (see `store::unwritable`).
 const FILE_VERSION: u32 = 1;
 /// Provider jobs running at once, across projects.
 pub const LANE_LIMIT: usize = 4;

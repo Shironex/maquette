@@ -986,6 +986,13 @@ queue, the settings, the ledger and the inbox.
   checks read the geometry; the sizes a file claims are never trusted: all views together may
   unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
   character and settles.
+- **Sync safety.** `providers.json` is synced between computers, and a Maquette that predates
+  Studio cannot read a file holding a `tripo-studio` send (it reads no jobs, and its next save
+  would replace the file and lose the task ids). `FILE_VERSION` stays 1: the new fields are
+  optional, so older builds keep reading files with no Studio send, and a bump would not stop an
+  older build overwriting what it cannot read. This build never does that: a file that does not
+  parse or has a newer version is left as it is (`store::unwritable`), the project takes no new
+  send, split or retexture until it reads again, and the refusal says why.
 - **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
   answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free. Only
   the agent that held the send may report after a cancel; a task first reported then writes its

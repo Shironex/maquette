@@ -18,7 +18,7 @@ use super::owner::saved_owner;
 use super::split_files::{SOURCE_FILE, new_dir};
 use super::{
     CancelMode, Entry, JobState, Provider, ProviderEvent, ProviderJob, ProviderJobs, Shared,
-    SplitJob, Stored, Workspace, api_key, persist, pump, snapshot, touch_asset,
+    SplitJob, Stored, Workspace, api_key, ensure_writable, persist, pump, snapshot, touch_asset,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::presets::{PresetVariant, ProviderId};
@@ -321,6 +321,7 @@ fn prepare(
     workspace: &Workspace,
     request: &SplitRequest,
 ) -> CoreResult<(ProviderJob, PathBuf)> {
+    ensure_writable(workspace, &request.project)?;
     let found = find_model(
         shared,
         workspace,

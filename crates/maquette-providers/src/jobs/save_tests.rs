@@ -322,3 +322,90 @@ fn a_send_read_before_a_switch_does_not_queue_in_the_next_workspace() {
     assert_eq!(saved_ids(&path), ["lantern-1"], "nothing new saved there");
     assert_eq!(jobs.list(None).len(), 1, "nothing new queued there");
 }
+
+/// What a file of `providers.json` that this Maquette cannot read looks
+/// like: a newer file version, a record kind it lacks, and plain damage.
+fn unreadable_files() -> [(&'static str, String); 3] {
+    let stored = serde_json::to_value(meshy_job("failed", json!({}))).expect("stored");
+    let mut newer_kind = stored.clone();
+    newer_kind["job"]["provider"] = json!("a-send-kind-from-the-future");
+    [
+        (
+            "newer file version",
+            json!({ "version": 99, "jobs": [stored] }).to_string(),
+        ),
+        (
+            "unknown record kind",
+            json!({ "version": 1, "jobs": [newer_kind] }).to_string(),
+        ),
+        ("damage", "{ \"version\": 1, \"jobs\": [ {".to_string()),
+    ]
+}
+
+#[test]
+fn an_unreadable_jobs_file_is_kept_as_it_is_and_takes_no_new_send() {
+    for (what, text) in unreadable_files() {
+        let root = tempfile::tempdir().expect("dir");
+        let (config, path) = workspace_with_job(root.path());
+        let request = add_asset(root.path(), &config);
+        fs::write(&path, &text).expect("the file");
+        let unused = Arc::new(Unused);
+        let jobs = ProviderJobs::new(
+            Arc::new(MemoryStore::default()),
+            Options::default(),
+            SendPorts {
+                inbox: Arc::clone(&unused) as Arc<dyn InboxPort>,
+                bake: unused,
+            },
+            |_| {},
+        );
+        jobs.open_workspace(root.path(), &config);
+        assert!(jobs.list(None).is_empty(), "{what}: nothing loads");
+
+        let refused = jobs.send(&request, false, false).expect_err(what);
+        assert!(
+            refused.to_string().contains("kept as they are"),
+            "{what}: {refused}"
+        );
+        // Neither a clear nor a close writes the file over.
+        jobs.clear_finished("moon-island").expect("clear");
+        jobs.close();
+        assert_eq!(fs::read_to_string(&path).expect("read"), text, "{what}");
+    }
+}
+
+#[test]
+fn a_jobs_file_that_turns_unreadable_while_open_is_not_overwritten() {
+    let root = tempfile::tempdir().expect("dir");
+    let (jobs, _, path) = one_job(root.path());
+    // A newer Maquette on another computer syncs its file in.
+    let newer = json!({ "version": 99, "jobs": [{ "job": "from the future" }] }).to_string();
+    fs::write(&path, &newer).expect("sync");
+    update(&jobs.shared, &lantern(), true, |stored| {
+        stored.job.message = Some("a change here".to_string());
+        Ok(())
+    })
+    .expect("update");
+    jobs.clear_finished("moon-island").expect("clear");
+    assert_eq!(fs::read_to_string(&path).expect("read"), newer);
+}
+
+#[test]
+fn a_missing_or_empty_jobs_file_is_written() {
+    let root = tempfile::tempdir().expect("dir");
+    let (jobs, _, path) = one_job(root.path());
+    fs::write(&path, "  \n").expect("emptied");
+    update(&jobs.shared, &lantern(), true, |stored| {
+        stored.job.message = Some("saved".to_string());
+        Ok(())
+    })
+    .expect("update");
+    assert_eq!(saved_ids(&path), ["lantern-1"]);
+    fs::remove_file(&path).expect("removed");
+    update(&jobs.shared, &lantern(), true, |stored| {
+        stored.job.message = Some("saved again".to_string());
+        Ok(())
+    })
+    .expect("update");
+    assert_eq!(saved_ids(&path), ["lantern-1"]);
+}
