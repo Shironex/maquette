@@ -89,7 +89,9 @@ For each entry of `plan.views`:
    `credits` when Studio states them. On failure report `status: "failed"`, then step 7.
 
 Every report answers `cancelled`. When it is true the person cancelled the send in Maquette:
-call `tripo_cancel_model_task` for each id in `cancelTasks`, then stop. Do not deliver.
+call `tripo_cancel_model_task` for each id in `cancelTasks`, then stop. Do not deliver. A task
+you made after the cancel still gets one last `report_studio_task` with your claim, so its cost
+reaches the ledger; only the agent that held the send can report after a cancel.
 
 ## 5. Rig and clips (characters)
 
@@ -109,8 +111,8 @@ Only when `plan.rig` is not null, after the model succeeded:
 
 1. `tripo_get_model_asset` on the last model id (the rigged one for a character); it gives
    `model_url`, the owned GLB, without spending export quota.
-2. Download it to a scratch folder outside the workspace and the repo:
-   `curl --http2 -fsS -o <scratch>/<id>.glb "$MODEL_URL"`.
+2. Download it to a scratch folder outside the workspace and the repo (Maquette refuses a link or
+   a file inside the workspace's own folders): `curl --http2 -fsS -o <scratch>/<id>.glb "$MODEL_URL"`.
 3. `deliver_studio_model` `{ project, id, claim, path, credits? }` with the absolute path. Maquette
    checks it is a GLB, unpacks meshopt compression, copies it into the inbox as the asset's next
    version and ends your claim. `credits` is the whole send's cost when Studio said so.
@@ -123,8 +125,9 @@ Only when `plan.rig` is not null, after the model succeeded:
 - A call that errors or times out: recover by key first (hard rules). Found and running: report it
   and keep polling. Found and failed: report it failed.
 - Nothing left to try: `fail_studio_job` `{ project, id, claim, reason, credits? }`. The reason is
-  one sentence a person can act on, never a URL or grant. The ledger keeps only what finished tasks
-  cost. A person or `retry_provider_jobs` may send it again later; that waits for approval again.
+  one sentence a person can act on, never a URL or grant (links and signed queries are removed).
+  Report every task you submitted with `report_studio_task` first: the ledger keeps only what
+  finished, reported tasks cost. A person or `retry_provider_jobs` may send it again later; that waits for approval again.
 
 ## Stop conditions
 
