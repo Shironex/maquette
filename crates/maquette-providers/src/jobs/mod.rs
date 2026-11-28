@@ -410,6 +410,13 @@ impl ProviderJobs {
         if ensure_loaded(&self.shared, project)? {
             pump(&self.shared);
         }
+        // With no workspace open the caller's own check answers; nothing saves.
+        if self.shared.workspace().is_some() && !self.shared.is_loaded(project) {
+            return Err(CoreError::Unavailable(format!(
+                "The project file or the send records of {project} could not be read just now, \
+                 so nothing was changed. Try again in a moment."
+            )));
+        }
         Ok(())
     }
 

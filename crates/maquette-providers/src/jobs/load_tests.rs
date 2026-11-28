@@ -99,6 +99,35 @@ fn a_project_whose_manifest_failed_at_open_keeps_its_records_through_a_send() {
 }
 
 #[test]
+fn a_project_whose_manifest_still_fails_takes_no_change_until_it_reads() {
+    let root = tempfile::tempdir().expect("dir");
+    let (config, _) = workspace_with_job(root.path());
+    let (dir, request) = late_project(root.path(), &config, None);
+    let manifest = dir.join("project.json");
+    let good = fs::read_to_string(&manifest).expect("manifest");
+    fs::write(&manifest, "{ \"id\": ").expect("broken");
+    let jobs = open_jobs(root.path(), &config);
+    let before = fs::read_to_string(dir.join(JOBS_FILE)).expect("jobs file");
+
+    let refused = jobs.ensure_saves(&request.project);
+    assert!(
+        refused.is_err(),
+        "nothing goes through while the manifest fails"
+    );
+    assert!(jobs.clear_finished(&request.project).is_err());
+    assert_eq!(
+        fs::read_to_string(dir.join(JOBS_FILE)).expect("jobs file"),
+        before,
+        "the saved records are untouched"
+    );
+
+    fs::write(&manifest, good).expect("manifest reads again");
+    jobs.ensure_saves(&request.project)
+        .expect("writable once it reads");
+    assert_eq!(ids_in(&jobs, &request.project), vec!["ember-1".to_string()]);
+}
+
+#[test]
 fn a_file_that_cannot_load_on_first_touch_freezes_the_project() {
     for (what, text) in unreadable_files() {
         let root = tempfile::tempdir().expect("dir");

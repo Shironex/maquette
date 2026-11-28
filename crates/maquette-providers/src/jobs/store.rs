@@ -223,6 +223,14 @@ pub(super) fn ensure_writable(
 ) -> CoreResult<()> {
     let dir = workspace.project_dir(project)?;
     ensure_loaded(shared, project)?;
+    if !shared.is_loaded(project) {
+        tracing::warn!(project, "the project's records are not loaded yet");
+        return Err(CoreError::Unavailable(format!(
+            "The project file or the send records of {project} ({JOBS_FILE}) could not be read \
+             just now, so nothing can be sent or recorded for it yet. Try again in a moment; if \
+             it keeps failing, stop and tell the person."
+        )));
+    }
     match unwritable(shared, project, &dir) {
         Some(reason) => {
             tracing::warn!(project, reason, "saving the provider jobs is paused");
