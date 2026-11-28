@@ -151,6 +151,20 @@ pub(super) fn ensure_loaded(shared: &Shared, project: &str) -> CoreResult<bool> 
     Ok(true)
 }
 
+/// True when `project` is a project of the open workspace (its folder is
+/// there) whose records are still not in the job list, so nothing may
+/// change for it yet. A project with no folder has no records to lose: the
+/// caller's own lookup answers for it.
+pub(super) fn not_loaded(shared: &Shared, project: &str) -> bool {
+    if shared.is_loaded(project) {
+        return false;
+    }
+    let Some(workspace) = shared.workspace() else {
+        return false;
+    };
+    workspace.project_dir(project).is_ok_and(|dir| dir.exists())
+}
+
 /// Where a recorded handoff folder is on this computer. Files save it
 /// relative to the workspace; an older file's absolute path is used as it
 /// is when it is inside this workspace or still there, and otherwise (a
@@ -223,7 +237,7 @@ pub(super) fn ensure_writable(
 ) -> CoreResult<()> {
     let dir = workspace.project_dir(project)?;
     ensure_loaded(shared, project)?;
-    if !shared.is_loaded(project) {
+    if not_loaded(shared, project) {
         tracing::warn!(project, "the project's records are not loaded yet");
         return Err(CoreError::Unavailable(format!(
             "The project file or the send records of {project} ({JOBS_FILE}) could not be read \

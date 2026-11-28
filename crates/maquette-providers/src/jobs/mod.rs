@@ -39,6 +39,8 @@ mod split_remote;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unreadable_tests;
 mod worker;
 
 use std::collections::{HashMap, HashSet};
@@ -410,8 +412,7 @@ impl ProviderJobs {
         if ensure_loaded(&self.shared, project)? {
             pump(&self.shared);
         }
-        // With no workspace open the caller's own check answers; nothing saves.
-        if self.shared.workspace().is_some() && !self.shared.is_loaded(project) {
+        if store::not_loaded(&self.shared, project) {
             return Err(CoreError::Unavailable(format!(
                 "The project file or the send records of {project} could not be read just now, \
                  so nothing was changed. Try again in a moment."
