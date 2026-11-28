@@ -442,7 +442,8 @@ fn restored(path: &Path) -> String {
 fn records_not_loaded_at_open_are_not_wiped_when_the_file_reads_again() {
     // A damaged file, a newer one, and an IO error (a folder where the file
     // should be: reading it fails with something other than not found).
-    let mut cases: Vec<(&str, Box<dyn Fn(&Path)>)> = Vec::new();
+    type Break = Box<dyn Fn(&Path)>;
+    let mut cases: Vec<(&str, Break)> = Vec::new();
     for (what, text) in unreadable_files() {
         cases.push((
             what,
