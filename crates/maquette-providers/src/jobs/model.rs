@@ -398,7 +398,9 @@ pub(super) struct Chain {
     /// Cancelled on the provider before its model task was charged, so the
     /// credits come back.
     pub(super) refunded: bool,
-    /// Tripo Studio: the agent's claim and the tasks it reported.
+    /// Tripo Studio: the agent's claim and the tasks it reported. Left out
+    /// of the file for every other send, so older records save as read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) studio: Option<StudioChain>,
 }
 
@@ -430,6 +432,7 @@ impl StudioChain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Stored {
+    #[serde(serialize_with = "saved_job")]
     pub(super) job: ProviderJob,
     #[serde(default)]
     pub(super) chain: Chain,
@@ -437,6 +440,23 @@ pub(super) struct Stored {
     /// older numbering, so such a record is written back as it was read.
     #[serde(default, skip_serializing_if = "IdScope::is_workspace")]
     pub(super) scope: IdScope,
+}
+
+/// A job as `providers.json` keeps it: without the Tripo Studio fields
+/// when they are empty, so a record from before them is written back as it
+/// was read, and without the agent's run, which the chain holds.
+fn saved_job<S: serde::Serializer>(job: &ProviderJob, out: S) -> Result<S::Ok, S::Error> {
+    let mut value = serde_json::to_value(job).map_err(serde::ser::Error::custom)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("agent");
+        if fields
+            .get("tripoStudio")
+            .is_some_and(serde_json::Value::is_null)
+        {
+            fields.remove("tripoStudio");
+        }
+    }
+    value.serialize(out)
 }
 
 impl Stored {
