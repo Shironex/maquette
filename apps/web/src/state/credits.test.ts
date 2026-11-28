@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Spend } from '@/ipc/client';
 import {
   outcomeChip,
+  spendProviderLabel,
   DAY_MS,
   balanceView,
   creditTotals,
@@ -158,5 +159,18 @@ describe('the outcome chip', () => {
     expect(outcomeChip({ outcome: 'pending', source: 'subscription' }).label).toBe('Waiting');
     expect(outcomeChip({ outcome: 'pending', source: 'api' }).label).toBe('Running');
     expect(outcomeChip({ outcome: 'succeeded', source: 'subscription' }).label).toBe('Succeeded');
+  });
+
+  it('says a pending Tripo Studio send is running, and names it in the row', () => {
+    const studio = {
+      outcome: 'pending',
+      source: 'subscription',
+      summary: 'Tripo Studio (agent), HD v3.1, 1 image',
+    } as const;
+    expect(outcomeChip(studio).label).toBe('Running');
+    expect(spendProviderLabel({ ...studio, service: 'tripo' })).toBe('Tripo Studio');
+    expect(
+      spendProviderLabel({ ...studio, service: 'tripo', summary: 'By hand on Tripo Studio' })
+    ).toBe('Tripo');
   });
 });
