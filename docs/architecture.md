@@ -939,6 +939,58 @@ uses.
   the texture is kept and `HighlightsReport.note` says why. The report, `AvatarExport.highlights`
   and the Export panel's Last export show the mode and each image's coverage.
 
+## Providers
+
+A send goes to one of four providers (`Provider` in `maquette-model/src/sends.rs`): `tripo` and
+`meshy` run on the job lane over their REST APIs with the saved key, `by-hand` writes a handoff
+folder and waits for the person's download, and `tripo-studio` is run by an agent. `ProviderId`
+(the services with a key, a balance and presets) stays Tripo and Meshy: a Tripo Studio send
+starts from the Tripo preset (`Provider::settings_service`) but has no key (`Provider::service`
+is `None`) and no balance call.
+
+### Tripo Studio, the agent bridge
+
+Maquette cannot sign in to the Tripo Studio MCP (its OAuth server takes no new clients), so an
+agent that has both MCP servers connected makes the Studio calls and Maquette keeps the rest: the
+queue, the settings, the ledger and the inbox.
+
+- **Settings.** `providers/studio/settings.rs`: `TripoStudioSettings` holds the Studio MCP's own
+  values (model ids such as `v3.1-20260211` and `Nexus-v2.0-20260801`, `standard`/`detailed`/
+  `extreme` texture, rig topology and spec, up to five clips). `from_preset` maps the Tripo preset
+  into it; `studio_problem` refuses what Studio would (quads on P1, symmetry off P2, detailed
+  geometry off v3.1, a face limit outside 500 to the model's maximum). They are saved on the job
+  as `tripo_studio`.
+- **Calls.** `studio/args.rs` turns the settings into the exact calls (`plan`): the views to
+  upload and the model call argument each object key goes in, `tripo_image_to_model` or
+  `tripo_multiview_to_model` by Tripo's rules (no pbr, quality or delight without a texture,
+  `geometry_quality` on v3.1 only, quad and symmetry where the model takes them, no parts), the
+  rig and one retarget per clip. A Maquette clip preset (`preset:walk`) carries a `lookup` the
+  agent resolves with `tripo_list_motion_presets`; a Studio motion id passes as it is.
+- **Keys.** `studio/keys.rs`: one idempotency key per step, `maq-<project>-<job>-model`, `-rig`
+  and `-retarget-<clip>`, sanitized with `naming::part` and at most 128 characters. The key is a
+  function of the job alone, so every claim, retry and restart hands out the same key and Studio
+  returns the first task instead of charging again.
+- **States.** A send from the app (consent) or an approved agent send becomes
+  `WaitingForAgent`; `pump` never starts it. `claim_studio` (`jobs/agent.rs`) moves it to
+  `Running` and returns a claim token; the token and the reported steps (task id, status, model
+  id, credits) live in `Chain::studio`, saved in `providers.json`. A claim with no report for
+  `STALE_CLAIM_MS` (10 minutes) may be taken over. On open, `resume_fixup` turns a running Studio
+  send back into `WaitingForAgent`, keeping its steps, so the next agent recovers the tasks by key.
+  `jobs/agent/steps.rs` checks each report (model, then rig, then retargets; one task per step).
+  `jobs/agent/deliver.rs` reads the local `.glb`, unpacks meshopt with `maquette_glb::meshopt`
+  (a Rust port of the reference decoder: Studio's downloads are meshopt compressed and the inbox
+  checks read the geometry), writes it with `write_inbox`, marks a character and settles.
+- **Cancel.** `CancelMode::Agent`: a running send is cancelled at once and the agent's next report
+  answers `cancelled` with the task ids to cancel in Studio. A waiting one cancels for free.
+- **Ledger.** `studio/credits.rs` is Tripo's reference table (HD 15, P1 35, P2 100; 2K +10, 4K
+  +20, 8K +30; PBR +5; HD quads +5; HD detailed +15; rig 20; retarget 0). The same table prices a
+  By hand Tripo card (`subscription.rs`). `jobs/spend.rs` writes a subscription `sent` line at the
+  first task id, `settled` on delivery (the agent's figure, else the estimate) and nothing for a
+  send that fails before any task.
+- **MCP.** `mcp/tools/studio.rs`: `list_studio_jobs`, `claim_studio_job`, `report_studio_task`,
+  `deliver_studio_model`, `fail_studio_job`, in the send group. The agent's loop is the
+  `maquette-tripo-studio-round` skill.
+
 ## Send ids
 
 A send's job id is `<asset>-<n>`, numbered per project (`providers/jobs/ids.rs`): one past the highest
