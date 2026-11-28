@@ -184,19 +184,49 @@ fn read_bounded(reader: impl Read, limit: u64) -> io::Result<Option<Vec<u8>>> {
 
 /// The folders of the workspace that Maquette keeps its own files in, as
 /// paths with every link resolved: a delivery is a file the agent
-/// downloaded, never one of these.
-fn own_folders(workspace: &Workspace) -> Vec<PathBuf> {
-    let root = fs::canonicalize(&workspace.root).unwrap_or_else(|_| workspace.root.clone());
+/// downloaded, never one of these. When the workspace root cannot be
+/// resolved nothing can be compared, so the delivery is refused rather
+/// than let through.
+fn own_folders(workspace: &Workspace) -> CoreResult<Vec<PathBuf>> {
+    let root = fs::canonicalize(&workspace.root).map_err(|err| {
+        CoreError::Invalid(format!(
+            "The workspace folder {} cannot be resolved ({err}), so the delivery cannot be \
+             checked against it. Nothing was taken.",
+            workspace.root.display()
+        ))
+    })?;
     let layout = &workspace.config.layout;
-    [
+    Ok([
         layout.projects.as_str(),
         layout.inbox.as_str(),
         layout.cache.as_str(),
         TRASH_DIR,
     ]
     .iter()
-    .map(|name| root.join(name))
-    .collect()
+    .map(|name| {
+        let folder = root.join(name);
+        // A folder that is itself a link counts as where it leads; one that
+        // is not there yet stands as the root's child.
+        fs::canonicalize(&folder).unwrap_or(folder)
+    })
+    .collect())
+}
+
+/// True when `path` is `folder` or inside it. Compared without regard to
+/// case where the file system folds it (macOS and Windows), so a path
+/// spelled `INBOX` does not slip past `inbox`.
+fn is_inside(path: &Path, folder: &Path) -> bool {
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        let fold = |p: &Path| -> Vec<String> {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                .collect()
+        };
+        let (path, folder) = (fold(path), fold(folder));
+        path.len() >= folder.len() && path[..folder.len()] == folder[..]
+    } else {
+        path.starts_with(folder)
+    }
 }
 
 /// Reads the GLB an agent delivers: a local `.glb` file, nothing else. Not
@@ -227,9 +257,9 @@ fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
         )));
     }
     let resolved = fs::canonicalize(file).map_err(|e| CoreError::io(file, e))?;
-    if own_folders(workspace)
+    if own_folders(workspace)?
         .iter()
-        .any(|folder| resolved.starts_with(folder))
+        .any(|folder| is_inside(&resolved, folder))
     {
         return Err(CoreError::Invalid(format!(
             "{} is inside the workspace's own folders. Download the model to another folder (the Downloads folder will do) and pass that path.",
@@ -269,7 +299,9 @@ fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
 mod tests {
     use std::io::Cursor;
 
-    use super::read_bounded;
+    use super::{is_inside, read_bounded, read_glb};
+    use crate::jobs::Workspace;
+    use std::path::Path;
 
     #[test]
     fn a_reader_that_passes_the_limit_is_refused() {
@@ -283,5 +315,39 @@ mod tests {
         );
         // An endless reader still stops.
         assert_eq!(read_bounded(std::io::repeat(7), 64).expect("read"), None);
+    }
+
+    #[test]
+    fn a_path_in_a_folder_is_told_by_whole_parts() {
+        let folder = Path::new("/ws/inbox");
+        assert!(is_inside(Path::new("/ws/inbox/a.glb"), folder));
+        assert!(is_inside(Path::new("/ws/inbox"), folder));
+        assert!(!is_inside(Path::new("/ws/inbox-old/a.glb"), folder));
+        assert!(!is_inside(Path::new("/ws/other/a.glb"), folder));
+        // Where the file system folds case, another spelling is the same folder.
+        let folds = cfg!(any(target_os = "macos", target_os = "windows"));
+        assert_eq!(is_inside(Path::new("/ws/INBOX/a.glb"), folder), folds);
+    }
+
+    #[test]
+    fn a_delivery_is_refused_when_the_workspace_root_cannot_be_resolved() {
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("download.glb");
+        std::fs::write(&file, maquette_glb::fixture::clean_prop()).expect("glb");
+        let workspace = Workspace {
+            root: dir.path().join("no-such-workspace"),
+            config: Default::default(),
+            generation: 1,
+        };
+        let message = read_glb(&workspace, &file)
+            .expect_err("refused")
+            .to_string();
+        assert!(message.contains("cannot be resolved"), "{message}");
+        // The same file passes where the root is there.
+        let here = Workspace {
+            root: dir.path().to_path_buf(),
+            ..workspace
+        };
+        read_glb(&here, &file).expect("a file beside the folders");
     }
 }

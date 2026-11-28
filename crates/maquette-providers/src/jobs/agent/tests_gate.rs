@@ -309,3 +309,22 @@ fn a_delivery_that_is_a_link_is_refused() {
         .to_string();
     assert!(via.contains("own folders"), "{via}");
 }
+
+/// A path spelled in another case still leads into the inbox where the file
+/// system folds case, so it is refused there as well.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn a_delivery_spelled_in_another_case_is_still_in_the_own_folders() {
+    let world = World::new();
+    let (id, claim) = ready(&world);
+    let dir = world.root.join(&world.config.layout.inbox);
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(dir.join("m.glb"), maquette_glb::fixture::clean_prop()).expect("glb");
+    let shouted = world.root.join(world.config.layout.inbox.to_uppercase());
+    let message = world
+        .jobs
+        .deliver_studio(PROJECT, &id, &claim, &shouted.join("m.glb"), None)
+        .expect_err("same folder")
+        .to_string();
+    assert!(message.contains("own folders"), "{message}");
+}
