@@ -11,8 +11,6 @@
 //! per project (see [`ids`]), so every call that means one job takes both.
 
 mod agent;
-#[cfg(test)]
-mod agent_tests;
 mod cancel;
 mod credits;
 mod ids;

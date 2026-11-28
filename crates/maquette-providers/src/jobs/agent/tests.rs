@@ -6,13 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::agent::{STALE_CLAIM_MS, StudioError};
-use super::store::STUDIO_RESUMED;
-use super::{
-    CancelMode, JobKey, JobPhase, JobState, Options, Provider, ProviderJob, ProviderJobs,
-    SendRequest, StudioReport, update,
-};
+use super::{STALE_CLAIM_MS, StudioError, StudioReport};
 use crate::error::CoreResult;
+use crate::jobs::store::STUDIO_RESUMED;
+use crate::jobs::{
+    CancelMode, JobKey, JobPhase, JobState, Options, Provider, ProviderJob, ProviderJobs,
+    SendRequest, update,
+};
 use crate::ledger::{self, SpendOutcome, SpendSource};
 use crate::presets::{PresetVariant, ProviderId};
 use crate::secrets::MemoryStore;
