@@ -258,7 +258,7 @@ pub(super) fn probe(
     }
     let skin = node.skin()?;
     let reader = prim.reader(|b| buffers.get(b.index()).and_then(|x| x.as_deref()));
-    let positions: Vec<Vec3> = reader.read_positions()?.collect();
+    let positions: Vec<Vec3> = crate::positions::read(&prim, buffers)?;
     let joints: Vec<[u16; 4]> = reader.read_joints(0)?.into_u16().collect();
     let weights: Vec<[f32; 4]> = reader.read_weights(0)?.into_f32().collect();
     let indices: Vec<u32> = reader

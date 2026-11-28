@@ -15,6 +15,7 @@ pub mod math;
 pub mod meshopt;
 pub mod motion;
 pub mod parts;
+mod positions;
 pub mod vrm;
 
 /// Registers this crate's IPC types (the GLB report the inbox shows, with

@@ -137,13 +137,12 @@ pub(super) fn finger_weights(
         for prim in mesh.primitives() {
             let reader = prim.reader(|b| buffers.get(b.index()).and_then(|x| x.as_deref()));
             let (Some(positions), Some(joint_sets), Some(weights)) = (
-                reader.read_positions(),
+                crate::positions::read(&prim, buffers),
                 reader.read_joints(0),
                 reader.read_weights(0),
             ) else {
                 continue;
             };
-            let positions: Vec<Vec3> = positions.collect();
             let mut bounds = Aabb::EMPTY;
             for p in &positions {
                 bounds.add(*p);
