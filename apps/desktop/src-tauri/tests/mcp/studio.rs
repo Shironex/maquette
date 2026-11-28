@@ -142,8 +142,19 @@ async fn an_agent_runs_a_tripo_studio_send_from_claim_to_inbox() {
         json!("tripo_image_to_model"),
         "{plan}"
     );
-    let key = format!("maq-{HARBOUR}-{id}-model");
-    assert_eq!(plan["model"]["idempotencyKey"], json!(key));
+    // maq-<project>-<job>-<16 hex of the send's own nonce>-model
+    let key = plan["model"]["idempotencyKey"]
+        .as_str()
+        .expect("key")
+        .to_string();
+    let nonce = key
+        .strip_prefix(&format!("maq-{HARBOUR}-{id}-"))
+        .and_then(|rest| rest.strip_suffix("-model"))
+        .expect("the key names the project, the job and the step");
+    assert!(
+        nonce.len() == 16 && nonce.chars().all(|c| c.is_ascii_hexdigit()),
+        "{key}"
+    );
     assert_eq!(plan["model"]["args"]["idempotency_key"], json!(key));
     assert_eq!(plan["model"]["fill"], json!(["image_key"]));
     assert_eq!(plan["views"][0]["contentType"], json!("image/png"));
