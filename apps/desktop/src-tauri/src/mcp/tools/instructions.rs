@@ -9,7 +9,7 @@ START HERE
 1. get_started reads the workspace, tools, saved keys, projects, gates and waits, lists what to do next.
 2. create_project makes a website or game project when there is none. It spends nothing.
 3. Follow an answer's next list. Errors carry code, and fix and tryTool when they help.
-Each tool's description starts with its [group]; project tools take the project id.
+Each tool's description starts with its [group]; project tools take the project id as project.
 
 TOOL GROUPS (Settings > Agents may turn off any but start and project; toolGroupsOff in get_started names them.)
 [start] get_started, create_project.
@@ -17,19 +17,19 @@ TOOL GROUPS (Settings > Agents may turn off any but start and project; toolGroup
 [lab] Concept images and jobs, the style board, picks to the Board, image backends, Codex usage.
 [refs] An asset's reference views: add_refs, read, tag, draw missing, clean backgrounds.
 [plan] Planning canvases: presets, nodes, the change log, a website's camera plan. Agents never remove a person's nodes; they ask with propose_removal.
-[send] Refs to Tripo, Meshy, Tripo Studio or by hand, redos, splits, credits, By hand handoffs and downloads.
+[send] Refs to Tripo, Meshy or by hand, redos, splits, credits, By hand handoffs and downloads.
 [inbox] Models waiting to be accepted: checks, accept, discard, restore.
 [prepare] Real size, fix-ups, parts, materials, assembling props, comparing versions.
 [built] add_built_asset: Blender-script models, free, no approval; replace_with_built_asset swaps one in.
 [pipeline] Runs (run_pipeline is the game export), presets, bake settings, starter scripts, ship plan, dev server.
 [game] A game project's repo, format, budgets and imports.
 [library] Models outside any project, copied, never linked; free.
-[animation] Clips, recipes, grips and baking them onto a rigged model. Mixamo clips stay on this computer.
+[animation] Clips, recipes, grips and baking them onto a rigged model. Mixamo clips stay on this computer. Recipes: use_recipe, update_recipe, set_recipe_keys, get_recipe_pose, apply_grip, bake_recipe.
 [export] Packs for other engines and render styles: headless Blender, no credits.
 [avatar-rig] VRM avatars and the rig doctor.
 
 WAITS FOR A PERSON (in the Maquette app; resend only once failed or cancelled)
-- Spending: send_to_3d, send_batch_to_3d, redo_inbox_model(s) and split_with_provider on Tripo, Meshy or tripo-studio; by-hand is free but waits (follow get_provider_job).
+- Spending: send_to_3d, send_batch_to_3d, redo_inbox_model(s) and split_with_provider on Tripo or Meshy; by-hand is free but waits (follow get_provider_job).
 - Paid images: a round an agent asks for on openai-images (follow get_concepts).
 - Shipping: run_pipeline at Ship while Ask before shipping is on; always in a game, with repo, or into a site repo an agent set (follow get_run). buildOnly stops before Ship.
 - Page preview: start_page_preview on a repo an agent set, first and when its path or command changes (follow get_page_preview).
@@ -37,7 +37,7 @@ WAITS FOR A PERSON (in the Maquette app; resend only once failed or cancelled)
 - Recipes: add_recipe_bake, propose_recipe_save, propose_grip_save (follow get_recipe_bake, get_recipe, get_grip).
 - Camera plan: agents propose with propose_camera_plan; the person's Apply writes layout.json.
 - Canvases: removal proposals (Keep it or Remove), Mark as fine on a mechanics overlap and the Auto layout after agents switch.
-- Only a person can: save API keys, set the OpenAI image cap, sign in to Codex, install the tools, open a workspace.
+- Only a person can: save API keys, set the OpenAI image cap, sign in to Codex, install Blender and the tools, open a workspace.
 Waits answer \"waiting for approval\" (by hand \"waiting for model\") with pollEverySeconds; at stopPolling tell the person and stop.
 
 ALWAYS
@@ -45,14 +45,14 @@ start_page_preview runs the site repo's dev command here; only a repo a person s
 
 SKILLS (Maquette plugin, if your client has it)
 maquette-lab-round: concepts to clean refs.
-maquette-by-hand-round: models from a provider's site, no API credits.
-maquette-tripo-studio-round: tripo-studio sends, run with the Tripo Studio MCP.
+maquette-by-hand-round: site models, no API credits.
+maquette-tripo-studio-round: Tripo Studio sends.
 maquette-character-rig: rig and animate a character.
 maquette-animation-recipe: animation recipes.
-maquette-avatar-vrm: a character as a VRM avatar.
+maquette-avatar-vrm: VRM avatars.
 maquette-game-export: models into a game repo.
-maquette-built-rebuild: a model remade as a built asset.
-maquette-plan-canvas: planning canvases.";
+maquette-built-rebuild: a model remade as built.
+maquette-plan-canvas: canvases.";
 
 #[cfg(test)]
 mod tests {
