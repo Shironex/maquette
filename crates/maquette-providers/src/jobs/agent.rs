@@ -49,6 +49,10 @@ use maquette_model::assets::AssetStatus;
 pub const STALE_CLAIM_MS: f64 = 10.0 * 60_000.0;
 /// The largest GLB a delivery takes.
 pub(super) const MAX_DELIVERY_BYTES: u64 = 1024 * 1024 * 1024;
+/// The largest clip file a delivery takes: a skeleton and its keys, no mesh
+/// or texture, so a few megabytes at most. Matches the limit the clips are
+/// unpacked and merged within (`maquette_glb::add_clips::MAX_CLIP_BYTES`).
+pub(super) const MAX_CLIP_FILE_BYTES: u64 = maquette_glb::add_clips::MAX_CLIP_BYTES as u64;
 const MAX_ID: usize = 64;
 const MAX_REASON: usize = 600;
 
@@ -326,6 +330,11 @@ impl ProviderJobs {
             }
             // A send made before adaptive face limits were filled in asks
             // for the budget too, unless its model task already went out.
+            // On a takeover the old agent's model call may have gone out
+            // without being reported (`model_sent` false), so the saved
+            // face limit can then differ from what the task used. That is
+            // only the figure shown: the task keeps the limit it was made
+            // with, and its idempotency key does not cover the arguments.
             let model_sent = stored.chain.studio.as_ref().is_some_and(|s| {
                 s.steps
                     .iter()
