@@ -30,7 +30,18 @@ const LIGHTHOUSE: &str = "lighthouse";
 /// Sends the lantern of `project` to Tripo Studio and approves it as the
 /// person would, then waits for it to wait for an agent.
 async fn approved_send(client: &Client, host: &TestHost, hub: &Hub, project: &str) -> Value {
-    let sent = call(client, "send_to_3d", send(project, "tripo-studio")).await;
+    approved(client, host, hub, project, send(project, "tripo-studio")).await
+}
+
+/// [`approved_send`] with the send's own body.
+async fn approved(
+    client: &Client,
+    host: &TestHost,
+    hub: &Hub,
+    project: &str,
+    body: Value,
+) -> Value {
+    let sent = call(client, "send_to_3d", body).await;
     assert_eq!(sent["status"], json!("waiting for approval"), "{sent}");
     assert_eq!(sent["provider"], json!("tripo-studio"));
     assert!(
@@ -282,6 +293,158 @@ async fn an_agent_runs_a_tripo_studio_send_from_claim_to_inbox() {
         json!("Tripo Studio: the upload grant was refused")
     );
     assert_eq!(failed["next"][0]["tool"], json!("retry_provider_jobs"));
+    client.cancel().await.expect("close");
+    server.stop();
+}
+
+/// Reports one successful Studio task of `step`.
+async fn succeed(client: &Client, id: &str, claim: &str, step: &str, motion: Option<&str>, n: u8) {
+    let mut body = json!({
+        "project": HARBOUR,
+        "id": id,
+        "claim": claim,
+        "step": step,
+        "taskId": format!("3f0c6a52-0000-4000-8000-0000000002{n:02}"),
+        "status": "success",
+        "modelId": format!("7a1b2c3d-0000-4000-8000-0000000002{n:02}"),
+    });
+    if let Some(motion) = motion {
+        body["motion"] = json!(motion);
+    }
+    call(client, "report_studio_task", body).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_character_arrives_with_the_clips_studio_keeps_apart() {
+    maquette_core::providers::http::ensure_crypto();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let session = fixture(dir.path());
+    let host = Arc::new(TestHost {
+        studio: studio(&session),
+        session,
+        runner: PipelineRunner::new(Arc::new(NullSink)),
+        concepts: Concepts::new(None, 1, |_| {}),
+        thumbs: Thumbnails::new(|_| {}),
+    });
+    let hub = Arc::new(Hub::new(|| {}));
+    let token = ensure_token(&host.session).expect("token");
+    let server = maquette_desktop_lib::mcp::server::start(
+        0,
+        token.clone(),
+        host.clone() as Arc<dyn Host>,
+        Arc::clone(&hub),
+    )
+    .expect("start");
+    let url = format!("http://127.0.0.1:{}/mcp", server.port());
+    let transport = StreamableHttpClientTransport::from_config(
+        StreamableHttpClientTransportConfig::with_uri(url).auth_header(token),
+    );
+    let client = ClientConfig::default()
+        .serve(transport)
+        .await
+        .expect("initialize");
+
+    let mut body = send(HARBOUR, "tripo-studio");
+    body["variant"] = json!("character");
+    let sent = approved(&client, &host, &hub, HARBOUR, body).await;
+    let id = sent["id"].as_str().expect("id").to_string();
+    let claimed = call(
+        &client,
+        "claim_studio_job",
+        json!({ "project": HARBOUR, "id": id }),
+    )
+    .await;
+    let claim = claimed["claim"].as_str().expect("claim").to_string();
+    let plan = &claimed["plan"];
+    // The character preset keeps its own face limit.
+    assert_eq!(plan["model"]["args"]["face_limit"], json!(50_000), "{plan}");
+    let retarget = plan["retarget"].as_array().expect("retarget");
+    assert_eq!(retarget.len(), 2, "{plan}");
+    assert_eq!(retarget[0]["motion"], json!("preset:idle"));
+    assert!(
+        retarget[0]["clipFrom"]
+            .as_str()
+            .is_some_and(|c| c.contains("retarget_result.download_url") && c.contains("clips")),
+        "{plan}"
+    );
+    assert!(
+        claimed["rules"].as_array().is_some_and(|r| r
+            .iter()
+            .any(|rule| rule.as_str().is_some_and(|t| t.contains("skeleton only")))),
+        "{claimed}"
+    );
+
+    succeed(&client, &id, &claim, "model", None, 1).await;
+    succeed(&client, &id, &claim, "rig", None, 2).await;
+    succeed(&client, &id, &claim, "retarget", Some("preset:idle"), 3).await;
+    succeed(&client, &id, &claim, "retarget", Some("preset:walk"), 4).await;
+
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(&downloads).expect("downloads");
+    let model = downloads.join("hero.glb");
+    std::fs::write(&model, maquette_core::inbox::fixture::character_still()).expect("model");
+    let idle = downloads.join("idle.glb");
+    std::fs::write(
+        &idle,
+        maquette_core::inbox::fixture::skeleton_clip("idle", "mixamorig:"),
+    )
+    .expect("clip");
+    let relative = call_error(
+        &client,
+        "deliver_studio_model",
+        json!({
+            "project": HARBOUR, "id": id, "claim": claim, "path": model,
+            "clips": [{ "path": "idle.glb", "motion": "preset:idle" }],
+        }),
+    )
+    .await;
+    assert!(relative.contains("absolute"), "{relative}");
+    let unknown = call_error(
+        &client,
+        "deliver_studio_model",
+        json!({
+            "project": HARBOUR, "id": id, "claim": claim, "path": model,
+            "clips": [{ "path": idle, "motion": "preset:dance" }],
+        }),
+    )
+    .await;
+    assert!(unknown.contains("does not retarget"), "{unknown}");
+
+    // The walk clip retargeted but its file is left out.
+    let delivered = call(
+        &client,
+        "deliver_studio_model",
+        json!({
+            "project": HARBOUR, "id": id, "claim": claim, "path": model,
+            "clips": [{ "path": idle, "motion": "preset:idle" }],
+        }),
+    )
+    .await;
+    assert_eq!(delivered["status"], json!("inbox"), "{delivered}");
+    assert_eq!(
+        delivered["clips"],
+        json!([
+            { "motion": "preset:idle", "name": "idle", "status": "added" },
+            { "motion": "preset:walk", "name": "walk", "status": "not-delivered" },
+        ]),
+        "{delivered}"
+    );
+    assert!(
+        delivered["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("With the clips idle")
+                && m.contains("walk (retargeted but not delivered)")),
+        "{delivered}"
+    );
+    let file = delivered["inboxFile"].as_str().expect("inbox file");
+    let checks = call(&client, "get_inbox_checks", json!({ "id": file })).await;
+    let row = checks["checks"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == json!("animations")))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(row["title"], json!("1 animation, without walk"), "{checks}");
+    assert_eq!(row["status"], json!("warning"), "{checks}");
     client.cancel().await.expect("close");
     server.stop();
 }

@@ -1,11 +1,13 @@
 //! Delivering a Tripo Studio send: the GLB the agent downloaded is read,
-//! unpacked from meshopt, written to the inbox under the job's name and
-//! the send settled.
+//! unpacked from meshopt, given the clip files the agent downloaded with
+//! it (see `clips`), written to the inbox under the job's name and the
+//! send settled.
 
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use super::clips::{StudioClip, check_clips, clips_line, merge, read_clips};
 use super::steps::step_done;
 use super::{
     Delivered, MAX_DELIVERY_BYTES, StudioError, StudioResult, check_claim, not_studio, settings_of,
@@ -17,8 +19,7 @@ use crate::jobs::{
     JobKey, JobState, Provider, ProviderJobs, Stored, Workspace, is_glb, touch_asset, update_saved,
 };
 use crate::presets::PresetVariant;
-use crate::studio::settings::motion_name;
-use crate::studio::{StudioStepKind, StudioTaskStatus};
+use crate::studio::StudioStepKind;
 use maquette_base::history::now_ms;
 use maquette_model::assets::remove::TRASH_DIR;
 use maquette_model::assets::{AssetKind, AssetStatus};
@@ -28,14 +29,18 @@ impl ProviderJobs {
     /// inbox: copied (the file is left where it is), unpacked when it is
     /// meshopt compressed so the inbox checks read its geometry, and
     /// written under the job's name, so the usual checks run. A character
-    /// is marked as one. `credits` is the agent's figure for the whole
-    /// send, when Studio gave one.
+    /// is marked as one. `clips` are the skeleton only clip files Studio
+    /// keeps apart from the rigged model; they are added to it, and the
+    /// answer says what became of every clip the send asked for.
+    /// `credits` is the agent's figure for the whole send, when Studio
+    /// gave one.
     pub fn deliver_studio(
         &self,
         project: &str,
         id: &str,
         claim: &str,
         file: &Path,
+        clips: &[StudioClip],
         credits: Option<f64>,
     ) -> StudioResult<Delivered> {
         if credits.is_some_and(|c| !c.is_finite() || c < 0.0) {
@@ -50,7 +55,10 @@ impl ProviderJobs {
             .stored(project, id)
             .ok_or_else(|| crate::jobs::no_job(project, id))?;
         Self::check_delivery(&stored, claim)?;
+        let settings = settings_of(&stored.job);
+        let motions = check_clips(&settings, clips)?;
         let bytes = read_glb(&workspace, file)?;
+        let files = read_clips(&workspace, clips, read_glb)?;
         let (bytes, unpacked, note) = match maquette_glb::meshopt::unpack_glb(&bytes) {
             Ok(Some(plain)) => (plain, true, None),
             Ok(None) => (bytes, false, None),
@@ -62,6 +70,13 @@ impl ProviderJobs {
                 )),
             ),
         };
+        let steps = stored
+            .chain
+            .studio
+            .as_ref()
+            .map(|s| s.steps.as_slice())
+            .unwrap_or_default();
+        let (bytes, outcomes) = merge(bytes, &motions, &files, &settings, steps);
         let name = write_inbox(&workspace, &stored.job.id, &bytes)?;
         if stored.job.variant == PresetVariant::Character {
             let _ = self.shared.ports.inbox.set_kind(
@@ -71,25 +86,8 @@ impl ProviderJobs {
                 AssetKind::Character,
             );
         }
-        let settings = settings_of(&stored.job);
-        let missing: Vec<String> = settings
-            .animations()
-            .iter()
-            .filter(|m| {
-                !stored.chain.studio.as_ref().is_some_and(|s| {
-                    s.steps.iter().any(|step| {
-                        step.kind == StudioStepKind::Retarget
-                            && step.motion.as_deref() == Some(m.as_str())
-                            && step.status == StudioTaskStatus::Success
-                    })
-                })
-            })
-            .map(|m| motion_name(m).to_string())
-            .collect();
         let mut message = "In the Inbox, ready for its checks".to_string();
-        if !missing.is_empty() {
-            message.push_str(&format!(". Without the clips {}", missing.join(", ")));
-        }
+        message.push_str(&clips_line(&outcomes));
         message.push_str(note.as_deref().unwrap_or_default());
         let mut held = None;
         let key = JobKey::new(project, id);
@@ -133,6 +131,7 @@ impl ProviderJobs {
             job: self.job(project, id)?,
             inbox_file: name,
             unpacked,
+            clips: outcomes,
         })
     }
 
@@ -233,14 +232,14 @@ fn is_inside(path: &Path, folder: &Path) -> bool {
 /// Reads the GLB an agent delivers: a local `.glb` file, nothing else. Not
 /// a link (it could point anywhere), not inside Maquette's own folders of
 /// the workspace, and read through a size limit.
-fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
+pub(super) fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
     let is_glb_name = file
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("glb"));
     if !is_glb_name {
         return Err(CoreError::Invalid(format!(
-            "{} is not a .glb file. Download the model_url GLB to a local file and pass its path.",
+            "{} is not a .glb file. Download the GLB to a local file and pass its path.",
             file.display()
         )));
     }

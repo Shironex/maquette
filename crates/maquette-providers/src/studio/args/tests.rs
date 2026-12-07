@@ -218,6 +218,9 @@ fn the_rig_and_each_clip_get_their_own_call_and_key() {
     assert_eq!(walk.call.args["motion_id"], json!("preset:biped:walk"));
     assert_eq!(walk.call.args["motion_source"], json!("preset"));
     assert_eq!(walk.lookup, None);
+    // Each clip says where its file comes from for the delivery.
+    assert!(walk.clip_from.contains("retarget_result.download_url"));
+    assert!(walk.clip_from.contains("deliver_studio_model"));
 }
 
 #[test]

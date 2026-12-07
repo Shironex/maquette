@@ -20,6 +20,7 @@ mod landed;
 #[cfg(test)]
 mod load_tests;
 mod model;
+mod notes;
 mod owner;
 mod records;
 mod remote;
@@ -51,20 +52,24 @@ use std::time::Duration;
 
 use super::http::{ApiError, Timing};
 use super::meshy;
-use super::presets::{MeshyTexture, ProviderId, TripoTextureQuality};
+use super::presets::ProviderId;
 use super::secrets::SecretStore;
 use super::tripo;
 use crate::error::{CoreError, CoreResult};
 use maquette_model::project;
-use maquette_model::sends::{SendNotes, SendPorts, SentMaps, SentTo};
+use maquette_model::sends::SendPorts;
 use maquette_model::workspace::WorkspaceConfig;
 
-pub use agent::{Claimed, Delivered, Reported, STALE_CLAIM_MS, StudioError, StudioReport};
+pub use agent::{
+    Claimed, ClipOutcome, ClipStatus, Delivered, Reported, STALE_CLAIM_MS, StudioClip, StudioError,
+    StudioReport,
+};
 pub use ids::JobKey;
 pub use model::{
     BakeBack, BakeState, CancelMode, InboxLink, JobPhase, JobState, Provider, ProviderEvent,
     ProviderJob, RetextureJob, SplitJob,
 };
+pub use notes::send_notes;
 pub use records::ModelAttached;
 pub use request::{BatchFailure, BatchItem, BatchRequest, BatchSent, SendRequest};
 pub use retexture::RetextureRequest;
@@ -95,62 +100,6 @@ const KEEP_FINISHED: usize = 60;
 const MAX_IMAGES: usize = 4;
 /// The most assets one batch sends.
 pub const MAX_BATCH: usize = 24;
-
-/// What a send's settings say about the model it asked for.
-pub fn send_notes(job: &ProviderJob) -> SendNotes {
-    let tripo = job
-        .tripo
-        .as_ref()
-        .filter(|_| job.service == ProviderId::Tripo);
-    let meshy = job
-        .meshy
-        .as_ref()
-        .filter(|_| job.service == ProviderId::Meshy);
-    let studio = job
-        .tripo_studio
-        .as_ref()
-        .filter(|_| job.provider == Provider::TripoStudio);
-    let (texture, pbr, large_textures) = match (tripo, meshy) {
-        _ if studio.is_some() => studio.map_or((true, true, false), |s| {
-            (
-                s.texture,
-                s.texture && s.pbr,
-                s.texture_quality != TripoTextureQuality::Standard,
-            )
-        }),
-        (Some(t), _) => (
-            t.texture,
-            t.pbr,
-            t.texture_quality != TripoTextureQuality::Standard,
-        ),
-        (None, Some(m)) => (
-            m.should_texture,
-            m.enable_pbr,
-            m.texture_resolution != MeshyTexture::K2,
-        ),
-        (None, None) => (true, true, false),
-    };
-    let maps = if !texture {
-        SentMaps::NoTexture
-    } else if !pbr {
-        SentMaps::NoPbr
-    } else {
-        SentMaps::Any
-    };
-    let by_hand = job.provider == Provider::ByHand;
-    SendNotes {
-        maps,
-        large_textures: large_textures && texture,
-        by_hand_tripo: by_hand && job.service == ProviderId::Tripo,
-        sent_to: match job.service {
-            ProviderId::Tripo => SentTo::Tripo,
-            ProviderId::Meshy => SentTo::Meshy,
-        },
-        by_hand,
-        split: job.split.is_some(),
-        retexture_of: None,
-    }
-}
 
 /// The production API addresses, or a fake server's in tests.
 #[derive(Debug, Clone, PartialEq, Eq)]

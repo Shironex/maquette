@@ -172,7 +172,13 @@ fn a_by_hand_tripo_character_with_base_color_only_gets_a_note() {
         by_hand_tripo: true,
         ..SendNotes::default()
     };
-    let list = run(&report, AssetKind::Character, &config, by_hand, None);
+    let list = run(
+        &report,
+        AssetKind::Character,
+        &config,
+        by_hand.clone(),
+        None,
+    );
     let row = list.iter().find(|c| c.id == "pbr").expect("row");
     assert_eq!(row.status, CheckStatus::Pass);
     assert_eq!(
@@ -181,7 +187,7 @@ fn a_by_hand_tripo_character_with_base_color_only_gets_a_note() {
     );
     // A prop by hand, or a character over the API, keeps the advice.
     for (kind, notes) in [
-        (AssetKind::Prop, by_hand),
+        (AssetKind::Prop, by_hand.clone()),
         (AssetKind::Character, SendNotes::default()),
     ] {
         let list = run(&report, kind, &config, notes, None);
@@ -562,4 +568,44 @@ fn a_rigged_character_gets_a_vrm_row_that_never_fails() {
     // A prop, rigged or not, has no VRM row.
     let prop = checks(&fixture::character(false), AssetKind::Prop, &config);
     assert!(prop.iter().all(|c| c.id != "vrm"));
+}
+
+#[test]
+fn the_clips_row_names_the_clips_the_send_asked_for_that_did_not_come() {
+    let config = WorkspaceConfig::default();
+    let mut report = analyse_bytes(&fixture::character(false), Path::new(".")).expect("analyse");
+    report.animations = vec!["idle".into()];
+    let asked = SendNotes {
+        clips: vec!["idle".into(), "walk".into()],
+        ..SendNotes::default()
+    };
+    let list = run(&report, AssetKind::Character, &config, asked.clone(), None);
+    let row = list.iter().find(|c| c.id == "animations").expect("row");
+    assert_eq!(row.status, CheckStatus::Warning);
+    assert_eq!(row.title, "1 animation, without walk");
+    assert!(
+        row.detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("asked for walk"),
+        "{:?}",
+        row.detail
+    );
+    // Every clip asked for came: a pass, names compared without case.
+    report.animations = vec!["Idle".into(), "walk".into()];
+    let list = run(&report, AssetKind::Character, &config, asked.clone(), None);
+    assert_eq!(status(&list, "animations"), Some(CheckStatus::Pass));
+    // None came: the warning names them.
+    report.animations.clear();
+    let list = run(&report, AssetKind::Character, &config, asked, None);
+    let row = list.iter().find(|c| c.id == "animations").expect("row");
+    assert_eq!(row.status, CheckStatus::Warning);
+    assert!(
+        row.detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("asked for idle, walk, and none came"),
+        "{:?}",
+        row.detail
+    );
 }

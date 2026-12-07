@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use maquette_core::providers::{
-    JobState, ProviderJob, STALE_CLAIM_MS, StudioError, StudioReport, StudioStepKind,
+    JobState, ProviderJob, STALE_CLAIM_MS, StudioClip, StudioError, StudioReport, StudioStepKind,
     StudioTaskStatus,
 };
 use rmcp::handler::server::wrapper::Parameters;
@@ -100,6 +100,19 @@ pub struct ReportStudioArgs {
     pub progress: Option<f64>,
 }
 
+/// One retargeted clip delivered with the model.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioClipArg {
+    /// Absolute path of the clip's skeleton only .glb you downloaded (the
+    /// retarget task's retarget_result.download_url, or its entry in
+    /// tripo_get_model_asset's animations).
+    pub path: String,
+    /// The motion as the plan's retarget entry names it ("preset:walk"), or
+    /// its short name ("walk").
+    pub motion: String,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DeliverStudioArgs {
@@ -112,6 +125,11 @@ pub struct DeliverStudioArgs {
     /// Absolute path of the .glb you downloaded on this computer. Maquette copies it
     /// into the inbox and leaves the file where it is.
     pub path: String,
+    /// The clips: one skeleton only .glb per retarget that succeeded, downloaded
+    /// like the model. Studio keeps them apart from the rigged model, whose
+    /// model_url has no animation; Maquette adds them to the model.
+    #[serde(default)]
+    pub clips: Vec<StudioClipArg>,
     /// What the whole send cost in Studio credits, when you know. Left out, the
     /// reference estimate stands in.
     pub credits: Option<f64>,
@@ -162,12 +180,13 @@ fn studio_value(hub: &Hub, job: &ProviderJob) -> Value {
     out
 }
 
-const RULES: [&str; 6] = [
+const RULES: [&str; 7] = [
     "Upload each view: tripo_create_image_upload_grant with its contentType and size, PUT the bytes to the grant's URL with exactly the headers it lists, then put the grant's object_key in the model call under the view's arg.",
     "Make each call with the args given and fill in only the fill list. Keep the idempotency key: a retry with the same key returns the first task and never pays twice.",
     "After each call and each poll of tripo_get_model_task, report_studio_task with the task id and status. On an unknown outcome, tripo_get_model_task_by_idempotency_key with action recover_task; never call again with a new key.",
     "A retarget entry with lookup: find motion_id with tripo_list_motion_presets for that topology and name, then retarget the rigged model.",
-    "When the last step succeeds, tripo_get_model_asset on its model id, download model_url to a local .glb (curl --http2) and pass that path to deliver_studio_model.",
+    "When the last step succeeds, tripo_get_model_asset on the rigged (or, for a prop, the model) id, download model_url to a local .glb (curl --http2) and pass that path to deliver_studio_model.",
+    "Clips: Studio keeps each retargeted clip as its own skeleton only .glb, and model_url has none. Download each successful retarget's retarget_result.download_url (or its entry in tripo_get_model_asset's animations) to a local .glb and pass them all in deliver_studio_model's clips as { path, motion }; the answer's clips says which arrived.",
     "Never log or repeat signed URLs, upload grants or object keys. On any failure you cannot fix, fail_studio_job with the reason.",
 ];
 
@@ -199,7 +218,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Claim a Tripo Studio send to run it with your Tripo Studio MCP. Answers claim (pass it to every report_studio_task, deliver_studio_model and fail_studio_job), tookOver, the send, rules, and plan: views (each ref's absolute path, contentType and the model call arg its upload object key goes in), model (the Studio tool, its args with the idempotency key, and fill: the args you add, such as image_key), rig (or null) and retarget (one call per clip, its motion and lookup when motion_id must be found first). The keys are the same on every claim, so after a restart or a takeover the steps already reported are in agent.steps: recover those tasks by key, never start them again. Refused with code studio-job-held while another agent holds it and was heard from in the last 10 minutes, unless takeover. Run a few sends at a time, not more."
+        description = "Claim a Tripo Studio send to run it with your Tripo Studio MCP. Answers claim (pass it to every report_studio_task, deliver_studio_model and fail_studio_job), tookOver, the send, rules, and plan: views (each ref's absolute path, contentType and the model call arg its upload object key goes in), model (the Studio tool, its args with the idempotency key, and fill: the args you add, such as image_key), rig (or null) and retarget (one call per clip, its motion, lookup when motion_id must be found first, and clipFrom: where the clip's own .glb comes from, since deliver_studio_model takes it in clips). The keys are the same on every claim, so after a restart or a takeover the steps already reported are in agent.steps: recover those tasks by key, never start them again. Refused with code studio-job-held while another agent holds it and was heard from in the last 10 minutes, unless takeover. Run a few sends at a time, not more."
     )]
     async fn claim_studio_job(&self, Parameters(args): Parameters<ClaimStudioArgs>) -> Out {
         let found = self
@@ -265,7 +284,7 @@ impl McpTools {
     }
 
     #[tool(
-        description = "Deliver the model of a Tripo Studio send you claimed: path is the absolute path of the .glb you downloaded from tripo_get_model_asset's model_url (a local file, never a URL, a link or a file inside the workspace's own folders; download it to another folder such as Downloads). Maquette checks it is a GLB, unpacks meshopt compression so its checks can read the mesh, copies it into the inbox as the asset's next version (a character is marked as one), settles the credits in the ledger and ends your claim; the downloaded file stays where it is. Needs the model step to have succeeded, and the rig too when the send asks for one; clips that did not retarget are named in the message. Answers the send with inboxFile and unpacked. Then the person (or get_inbox_checks and accept_inbox_model) takes it from the inbox."
+        description = "Deliver the model of a Tripo Studio send you claimed: path is the absolute path of the .glb you downloaded from tripo_get_model_asset's model_url (a local file, never a URL, a link or a file inside the workspace's own folders; download to a folder such as Downloads). clips: Studio keeps each retargeted clip as a separate skeleton only .glb (the rigged model_url has no animation), so download each successful retarget's file the same way and pass [{ path, motion }]; Maquette adds them to the model by bone name. It checks each file is a GLB, unpacks meshopt compression, copies the model into the inbox as the asset's next version (a character is marked as one), settles the credits and ends your claim; the downloads stay where they are. Needs the model step to have succeeded, and the rig when the send asks for one. A clip of a motion the send does not list, or a file that cannot be read, refuses the delivery. Answers the send with inboxFile, unpacked and clips: each clip the send asked for with status added, in-model, refused (with reason), not-delivered or not-retargeted. Then get_inbox_checks and accept_inbox_model (or the person) take it from the inbox."
     )]
     async fn deliver_studio_model(&self, Parameters(args): Parameters<DeliverStudioArgs>) -> Out {
         let found = self
@@ -277,16 +296,36 @@ impl McpTools {
                         args.path.trim()
                     )));
                 }
+                let clips = args
+                    .clips
+                    .iter()
+                    .map(|clip| {
+                        let file = PathBuf::from(clip.path.trim());
+                        if file.is_absolute() {
+                            Ok(StudioClip {
+                                motion: clip.motion.trim().to_string(),
+                                path: file,
+                            })
+                        } else {
+                            Err(ToolError::from(format!(
+                                "The clip {} is not an absolute path. Pass the full path of its .glb on this computer.",
+                                clip.path.trim()
+                            )))
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
                 let delivered = host.studio().deliver_studio(
                     args.project.trim(),
                     args.id.trim(),
                     args.claim.trim(),
                     &path,
+                    &clips,
                     args.credits,
                 )?;
                 let mut out = studio_value(hub, &delivered.job);
                 out["inboxFile"] = json!(delivered.inbox_file);
                 out["unpacked"] = json!(delivered.unpacked);
+                out["clips"] = to_value(&delivered.clips);
                 Ok(out)
             })
             .await;

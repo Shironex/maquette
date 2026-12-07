@@ -300,7 +300,7 @@ fn claim_report_and_deliver_land_the_model_in_the_inbox() {
     let file = world.glb("download.glb", &maquette_glb::fixture::clean_prop());
     let delivered = world
         .jobs
-        .deliver_studio(PROJECT, &job.id, &claimed.claim, &file, None)
+        .deliver_studio(PROJECT, &job.id, &claimed.claim, &file, &[], None)
         .expect("deliver");
     assert!(!delivered.unpacked);
     assert_eq!(delivered.job.state, JobState::Inbox);
@@ -343,7 +343,7 @@ fn a_meshopt_model_is_unpacked_on_delivery() {
     let file = world.glb("packed.glb", &maquette_glb::fixture::meshopt_packed());
     let delivered = world
         .jobs
-        .deliver_studio(PROJECT, &job.id, &claim, &file, None)
+        .deliver_studio(PROJECT, &job.id, &claim, &file, &[], None)
         .expect("deliver");
     assert!(delivered.unpacked);
     let inbox = maquette_model::sends::inbox_dir(&world.root, &world.config);
@@ -386,7 +386,7 @@ fn a_character_is_rigged_and_retargeted_before_it_lands() {
     let file = world.glb("hero.glb", &maquette_glb::fixture::character(false));
     let unrigged = world
         .jobs
-        .deliver_studio(PROJECT, &job.id, &claim, &file, None);
+        .deliver_studio(PROJECT, &job.id, &claim, &file, &[], None);
     assert!(
         unrigged.is_err(),
         "a send that asks for a rig delivers the rigged model"
@@ -437,7 +437,7 @@ fn a_character_is_rigged_and_retargeted_before_it_lands() {
     );
     let delivered = world
         .jobs
-        .deliver_studio(PROJECT, &job.id, &claim, &file, Some(52.0))
+        .deliver_studio(PROJECT, &job.id, &claim, &file, &[], Some(52.0))
         .expect("deliver");
     let message = delivered.job.message.unwrap_or_default();
     assert!(message.contains("Without the clips walk"), "{message}");
@@ -604,7 +604,7 @@ fn a_cancel_reaches_the_agent_on_its_next_report() {
     assert!(
         world
             .jobs
-            .deliver_studio(PROJECT, &job.id, &claim, &file, None)
+            .deliver_studio(PROJECT, &job.id, &claim, &file, &[], None)
             .is_err()
     );
     let spends = world.spends();
@@ -729,21 +729,21 @@ fn bad_reports_and_deliveries_are_refused() {
     assert!(
         world
             .jobs
-            .deliver_studio(PROJECT, &job.id, &claim, &text, None)
+            .deliver_studio(PROJECT, &job.id, &claim, &text, &[], None)
             .is_err()
     );
     let fake = world.glb("fake.glb", b"not a glb at all");
     assert!(
         world
             .jobs
-            .deliver_studio(PROJECT, &job.id, &claim, &fake, None)
+            .deliver_studio(PROJECT, &job.id, &claim, &fake, &[], None)
             .is_err()
     );
     let missing = world.root.join("missing.glb");
     assert!(
         world
             .jobs
-            .deliver_studio(PROJECT, &job.id, &claim, &missing, None)
+            .deliver_studio(PROJECT, &job.id, &claim, &missing, &[], None)
             .is_err()
     );
     // Still running after all of that.

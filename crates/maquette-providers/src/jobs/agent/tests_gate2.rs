@@ -65,7 +65,7 @@ fn an_agent_is_told_when_saving_its_records_is_paused() {
     paused(
         world
             .jobs
-            .deliver_studio(PROJECT, &job.id, &claimed.claim, &glb, None)
+            .deliver_studio(PROJECT, &job.id, &claimed.claim, &glb, &[], None)
             .expect_err("deliver"),
     );
     assert_eq!(

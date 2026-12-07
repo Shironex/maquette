@@ -16,10 +16,13 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod clips;
 mod deliver;
 mod steps;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_clips;
 #[cfg(test)]
 mod tests_faces;
 #[cfg(test)]
@@ -27,6 +30,7 @@ mod tests_gate;
 #[cfg(test)]
 mod tests_gate2;
 
+pub use clips::{ClipOutcome, ClipStatus, StudioClip};
 use steps::{progress, resumed_phase};
 
 use super::{
@@ -118,6 +122,8 @@ pub struct Delivered {
     pub inbox_file: String,
     /// True when the GLB came meshopt compressed and was unpacked.
     pub unpacked: bool,
+    /// Every clip the send asked for, and whether it arrived.
+    pub clips: Vec<ClipOutcome>,
 }
 
 fn token(key: &JobKey) -> String {

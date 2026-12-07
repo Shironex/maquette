@@ -40,10 +40,10 @@ pub use handback::{DownloadMatch, DownloadsScan};
 pub use handoff::options::{StudioChoice, StudioMesh, StudioRig, StudioSettings};
 pub use handoff::{CardRow, HandoffCard};
 pub use jobs::{
-    BakeBack, BakeState, BatchFailure, BatchItem, BatchRequest, BatchSent, CancelMode, Endpoints,
-    InboxLink, JobKey, JobPhase, JobState, MAX_BATCH, Options, Provider, ProviderEvent,
-    ProviderJob, ProviderJobs, RetextureJob, RetextureRequest, STALE_CLAIM_MS, SendRequest,
-    SplitJob, SplitRequest, SplitSource, StudioError, StudioReport,
+    BakeBack, BakeState, BatchFailure, BatchItem, BatchRequest, BatchSent, CancelMode, ClipOutcome,
+    ClipStatus, Endpoints, InboxLink, JobKey, JobPhase, JobState, MAX_BATCH, Options, Provider,
+    ProviderEvent, ProviderJob, ProviderJobs, RetextureJob, RetextureRequest, STALE_CLAIM_MS,
+    SendRequest, SplitJob, SplitRequest, SplitSource, StudioClip, StudioError, StudioReport,
 };
 pub use ledger::{Ledger, ServiceTotals, Spend, SpendOutcome, SpendSource};
 pub use maquette_model::settings::{catalog, presets};

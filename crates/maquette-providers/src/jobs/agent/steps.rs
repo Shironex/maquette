@@ -51,7 +51,10 @@ pub(super) fn step_done(steps: &[StudioStep], kind: StudioStepKind) -> Option<&S
 }
 
 /// The motion of `settings` a retarget report names, as the send listed it.
-fn motion_of(settings: &TripoStudioSettings, motion: Option<&str>) -> CoreResult<String> {
+pub(super) fn motion_of(
+    settings: &TripoStudioSettings,
+    motion: Option<&str>,
+) -> CoreResult<String> {
     let Some(motion) = motion.map(str::trim).filter(|m| !m.is_empty()) else {
         return Err(CoreError::Invalid(
             "A retarget report needs motion: the one this send lists.".to_string(),

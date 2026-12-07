@@ -13,7 +13,8 @@
 //!   (or the first image) goes to image to model.
 //!
 //! What the agent fills in itself is named in `fill`: the upload object
-//! keys of the views, and the model ids each step hands the next.
+//! keys of the views, and the model ids each step hands the next. Each
+//! retarget says where its clip file comes from for the delivery.
 
 use std::path::{Path, PathBuf};
 
@@ -69,16 +70,22 @@ pub struct MotionLookup {
     pub name: String,
 }
 
+/// Where a retargeted clip's file comes from. Studio keeps each clip as
+/// its own skeleton only GLB: the rigged model's `model_url` has none.
+pub const CLIP_FROM: &str = "Studio keeps this clip apart from the rigged model (whose model_url has no animation): once the task succeeds, download its retarget_result.download_url (tripo_get_model_task), or the animations[] entry of this motion in tripo_get_model_asset on the rigged model, to a local .glb, and pass it to deliver_studio_model in clips as { path, motion }.";
+
 /// One clip to retarget onto the rigged model.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioRetarget {
     /// The motion as the send asked for it, which `report_studio_task`
-    /// takes back as `motion`.
+    /// and `deliver_studio_model`'s clips take back as `motion`.
     pub motion: String,
     pub call: StudioCall,
     /// Set when `motion_id` must be looked up first.
     pub lookup: Option<MotionLookup>,
+    /// Where the clip's file comes from for the delivery ([`CLIP_FROM`]).
+    pub clip_from: &'static str,
 }
 
 /// Every call a Tripo Studio send makes, in order.
@@ -251,6 +258,7 @@ pub fn plan(
                     topology,
                     name: motion_name(motion).to_string(),
                 }),
+                clip_from: CLIP_FROM,
             }
         })
         .collect();

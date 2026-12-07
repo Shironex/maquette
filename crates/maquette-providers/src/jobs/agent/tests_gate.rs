@@ -269,7 +269,7 @@ fn a_delivery_from_the_workspaces_own_folders_is_refused() {
         std::fs::write(&file, &glb).expect("glb");
         let message = world
             .jobs
-            .deliver_studio(PROJECT, &id, &claim, &file, None)
+            .deliver_studio(PROJECT, &id, &claim, &file, &[], None)
             .expect_err(folder)
             .to_string();
         assert!(message.contains("own folders"), "{folder}: {message}");
@@ -278,7 +278,7 @@ fn a_delivery_from_the_workspaces_own_folders_is_refused() {
     let file = world.glb("download.glb", &glb);
     world
         .jobs
-        .deliver_studio(PROJECT, &id, &claim, &file, None)
+        .deliver_studio(PROJECT, &id, &claim, &file, &[], None)
         .expect("delivers");
 }
 
@@ -292,7 +292,7 @@ fn a_delivery_that_is_a_link_is_refused() {
     std::os::unix::fs::symlink(&real, &link).expect("link");
     let message = world
         .jobs
-        .deliver_studio(PROJECT, &id, &claim, &link, None)
+        .deliver_studio(PROJECT, &id, &claim, &link, &[], None)
         .expect_err("a link")
         .to_string();
     assert!(message.contains("is a link"), "{message}");
@@ -304,7 +304,7 @@ fn a_delivery_that_is_a_link_is_refused() {
     std::os::unix::fs::symlink(&inbox, &folder).expect("link");
     let via = world
         .jobs
-        .deliver_studio(PROJECT, &id, &claim, &folder.join("m.glb"), None)
+        .deliver_studio(PROJECT, &id, &claim, &folder.join("m.glb"), &[], None)
         .expect_err("through a linked folder")
         .to_string();
     assert!(via.contains("own folders"), "{via}");
@@ -323,7 +323,7 @@ fn a_delivery_spelled_in_another_case_is_still_in_the_own_folders() {
     let shouted = world.root.join(world.config.layout.inbox.to_uppercase());
     let message = world
         .jobs
-        .deliver_studio(PROJECT, &id, &claim, &shouted.join("m.glb"), None)
+        .deliver_studio(PROJECT, &id, &claim, &shouted.join("m.glb"), &[], None)
         .expect_err("same folder")
         .to_string();
     assert!(message.contains("own folders"), "{message}");
