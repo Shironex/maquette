@@ -10,13 +10,21 @@
 //! whose bones do not match the model is refused with a reason, and the
 //! model keeps the clips that did match.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use crate::meshopt;
+use crate::meshopt::unpack_within;
 use crate::vrm::container::{append_view, invalid, join, push, split};
 use maquette_base::error::CoreResult;
+
+/// The most a clip file may hold, packed or unpacked. A clip is a skeleton
+/// and its keys, no mesh or texture: a minute of motion on a hundred bones
+/// is a few megabytes, so 64 MiB leaves ample room while keeping the clips
+/// of a delivery (up to a handful, each held beside its unpacked copy)
+/// far below the model's own limit.
+pub const MAX_CLIP_BYTES: usize = 64 << 20;
 
 /// One clip file to add.
 #[derive(Debug, Clone, Copy)]
@@ -79,9 +87,16 @@ pub fn add_clips(model: &[u8], clips: &[ClipFile<'_>]) -> CoreResult<Merged> {
         let outcome = if taken.iter().any(|n| n.eq_ignore_ascii_case(clip.name)) {
             ClipAdded::AlreadyThere
         } else {
+            // A clip is kept whole or not at all: what a refused one had
+            // already appended is taken back out.
+            let (json_before, bin_before) = (json.clone(), bin.len());
             match add_one(&mut json, &mut bin, &targets, clip) {
                 Ok(added) => added,
-                Err(reason) => ClipAdded::Refused(reason),
+                Err(reason) => {
+                    json = json_before;
+                    bin.truncate(bin_before);
+                    ClipAdded::Refused(reason)
+                }
             }
         };
         outcomes.push(outcome);
@@ -148,9 +163,15 @@ fn add_one(
     if !clip.bytes.starts_with(b"glTF") {
         return Err("it is not a well formed .glb".to_string());
     }
-    let plain = match meshopt::unpack_glb(clip.bytes) {
-        Ok(Some(plain)) => plain,
-        Ok(None) => clip.bytes.to_vec(),
+    if clip.bytes.len() > MAX_CLIP_BYTES {
+        return Err(format!(
+            "it is over {} MB, more than a skeleton only clip needs",
+            MAX_CLIP_BYTES >> 20
+        ));
+    }
+    let plain = match unpack_within(clip.bytes, MAX_CLIP_BYTES) {
+        Ok(Some(plain)) => Cow::Owned(plain),
+        Ok(None) => Cow::Borrowed(clip.bytes),
         Err(err) => return Err(format!("its compression could not be unpacked ({err})")),
     };
     let (cjson, cbin) = split(&plain).map_err(|_| "it is not a well formed .glb".to_string())?;
@@ -219,6 +240,9 @@ fn add_one(
     }
     // Copy each sampler once, and each accessor once (samplers share times).
     let mut copied: HashMap<usize, usize> = HashMap::new();
+    // Accessors may share one view, so what is copied is capped at the
+    // clip's own data: a file cannot make the copies add up to more.
+    let mut appended = 0usize;
     let mut new_samplers: Vec<Value> = Vec::new();
     let mut sampler_at: HashMap<usize, usize> = HashMap::new();
     let used: HashSet<usize> = kept.iter().map(|(s, _, _)| *s).collect();
@@ -236,6 +260,10 @@ fn add_one(
                 return Ok(*done);
             }
             let (accessor, bytes) = read_accessor(&cjson, &cbin, index)?;
+            appended = appended.saturating_add(bytes.len());
+            if appended > cbin.len() {
+                return Err("its key data reads the same bytes more than once".to_string());
+            }
             let view = append_view(json, bin, &bytes).map_err(|e| e.to_string())?;
             let mut accessor = accessor;
             accessor["bufferView"] = json!(view);
@@ -346,17 +374,27 @@ fn read_accessor(json: &Value, bin: &[u8], index: usize) -> Result<(Value, Vec<u
     let view_end = get(view, "byteOffset")
         .checked_add(get(view, "byteLength"))
         .ok_or_else(bad)?;
-    let mut bytes = Vec::with_capacity(count.saturating_mul(element));
-    for n in 0..count {
-        let at = n
+    // The count comes from the file, so it is checked against the bytes
+    // there are before anything is reserved: the last element must end
+    // inside the view and inside the binary chunk, and the elements may not
+    // overlap (or the copy would be bigger than the chunk it reads).
+    if stride < element || view_end > bin.len() {
+        return Err(bad());
+    }
+    if count > 0 {
+        let last_end = (count - 1)
             .checked_mul(stride)
             .and_then(|o| o.checked_add(start))
+            .and_then(|o| o.checked_add(element))
             .ok_or_else(bad)?;
-        let end = at.checked_add(element).ok_or_else(bad)?;
-        if end > view_end {
+        if last_end > view_end {
             return Err(bad());
         }
-        bytes.extend_from_slice(bin.get(at..end).ok_or_else(bad)?);
+    }
+    let mut bytes = Vec::with_capacity(count * element);
+    for n in 0..count {
+        let at = start + n * stride;
+        bytes.extend_from_slice(bin.get(at..at + element).ok_or_else(bad)?);
     }
     let mut out = accessor.clone();
     if let Some(map) = out.as_object_mut() {

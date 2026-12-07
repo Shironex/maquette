@@ -1,8 +1,11 @@
 use std::path::Path;
 
-use super::{ClipAdded, ClipFile, add_clips, animation_names};
+use serde_json::{Value, json};
+
+use super::{ClipAdded, ClipFile, MAX_CLIP_BYTES, add_clips, animation_names};
 use crate::analyse::analyse_bytes;
 use crate::fixture::{character, character_still, clean_prop, skeleton_clip};
+use crate::vrm::container::{join, split};
 
 #[test]
 fn skeleton_only_clips_land_on_the_rigged_model() {
@@ -124,5 +127,116 @@ fn a_model_that_is_not_a_glb_is_refused() {
             }],
         )
         .is_err()
+    );
+}
+
+/// `glb` with its JSON edited by `edit`.
+fn edited(glb: &[u8], edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let (mut json, bin) = split(glb).expect("split");
+    edit(&mut json);
+    join(&json, bin).expect("join")
+}
+
+fn refusal(merged: &super::Merged) -> String {
+    match &merged.clips[0] {
+        ClipAdded::Refused(reason) => reason.clone(),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_clip_with_an_absurd_key_count_is_refused_not_allocated() {
+    let model = character_still();
+    for count in [
+        1u64 << 40,
+        500_000_000_000_000_000,
+        4_000_000_000_000_000_000,
+    ] {
+        let bad = edited(&skeleton_clip("walk", "mixamorig:"), |j| {
+            for a in j["accessors"].as_array_mut().expect("accessors") {
+                a["count"] = json!(count);
+            }
+        });
+        let merged = add_clips(
+            &model,
+            &[ClipFile {
+                name: "walk",
+                bytes: &bad,
+            }],
+        )
+        .expect("merge");
+        assert!(
+            refusal(&merged).contains("not well formed"),
+            "{}",
+            refusal(&merged)
+        );
+        assert!(merged.animations.is_empty());
+    }
+}
+
+#[test]
+fn keys_that_overlap_are_refused() {
+    let model = character_still();
+    let bad = edited(&skeleton_clip("walk", "mixamorig:"), |j| {
+        // A stride under the element size would read the same bytes again.
+        for v in j["bufferViews"].as_array_mut().expect("views") {
+            v["byteStride"] = json!(1);
+        }
+    });
+    let merged = add_clips(
+        &model,
+        &[ClipFile {
+            name: "walk",
+            bytes: &bad,
+        }],
+    )
+    .expect("merge");
+    assert!(matches!(merged.clips[0], ClipAdded::Refused(_)));
+}
+
+#[test]
+fn a_refused_clip_leaves_the_model_as_it_was() {
+    let model = character_still();
+    // The first sampler's keys are fine and are copied before the second
+    // sampler's output (the last accessor) is found to be broken.
+    let bad = edited(&skeleton_clip("walk", "mixamorig:"), |j| {
+        let last = j["accessors"].as_array().expect("accessors").len() - 1;
+        j["accessors"][last]["count"] = json!(1u64 << 40);
+    });
+    let merged = add_clips(
+        &model,
+        &[ClipFile {
+            name: "walk",
+            bytes: &bad,
+        }],
+    )
+    .expect("merge");
+    refusal(&merged);
+    let (before, before_bin) = split(&model).expect("split");
+    let (after, after_bin) = split(&merged.bytes).expect("split");
+    for key in ["accessors", "bufferViews", "animations"] {
+        let len = |j: &Value| j.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+        assert_eq!(len(&before), len(&after), "{key}");
+    }
+    assert_eq!(before["buffers"], after["buffers"]);
+    assert_eq!(before_bin.len(), after_bin.len());
+}
+
+#[test]
+fn a_clip_file_over_the_clip_limit_is_refused_with_a_reason() {
+    let model = character_still();
+    let mut big = b"glTF".to_vec();
+    big.resize(MAX_CLIP_BYTES + 1, 0);
+    let merged = add_clips(
+        &model,
+        &[ClipFile {
+            name: "walk",
+            bytes: &big,
+        }],
+    )
+    .expect("merge");
+    assert_eq!(
+        refusal(&merged),
+        "it is over 64 MB, more than a skeleton only clip needs"
     );
 }

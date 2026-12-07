@@ -24,7 +24,6 @@ mod vectors_filters;
 
 use std::fmt;
 
-#[cfg(test)]
 pub(crate) use glb::unpack_within;
 pub(crate) use glb::write_glb;
 pub use glb::{MAX_UNPACKED, UnpackError, unpack_glb};
