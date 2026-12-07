@@ -115,7 +115,7 @@ fn smart_mesh_p2_takes_quad_and_symmetry() {
     assert_eq!(args["quad"], json!(true));
     assert_eq!(args["symmetry"], json!(true));
     assert!(!args.contains_key("geometry_quality"));
-    assert!(!args.contains_key("face_limit"), "0 leaves it to Tripo");
+    assert!(!args.contains_key("face_limit"), "0 is left out");
 }
 
 #[test]

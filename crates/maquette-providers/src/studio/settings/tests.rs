@@ -41,7 +41,7 @@ fn api_models_map_to_the_nearest_studio_model() {
     preset.face_limit = 40_000;
     preset.geometry_quality = TripoGeometryQuality::Detailed;
     let s = TripoStudioSettings::from_preset(&preset, PresetVariant::Prop);
-    assert_eq!(s.face_limit, 0, "over P1's range, so left to Tripo");
+    assert_eq!(s.face_limit, 0, "over P1's range, so adaptive");
     assert_eq!(s.geometry_quality, TripoGeometryQuality::Standard);
     assert_eq!(studio_problem(&s), None);
 }
@@ -163,4 +163,36 @@ fn motion_names_and_studio_ids() {
     assert_eq!(motion_name("preset:biped:walk"), "walk");
     assert!(is_studio_motion("preset:biped:walk"));
     assert!(!is_studio_motion("preset:walk"));
+}
+
+#[test]
+fn an_adaptive_face_limit_asks_for_the_budget_within_the_models_range() {
+    let cases = [
+        // model, quad, budget, faces asked for
+        (StudioModel::HdV31, false, 60_000, 60_000),
+        (StudioModel::HdV31, true, 60_000, 30_000),
+        (StudioModel::HdV31, true, 200_000, 50_000),
+        (StudioModel::HdV31, false, 5_000_000, 1_000_000),
+        (StudioModel::SmartMeshP1, false, 60_000, 20_000),
+        (StudioModel::SmartMeshP2, false, 60_000, 50_000),
+        (StudioModel::SmartMeshP2, true, 60_000, 25_000),
+        (StudioModel::SmartMeshP2, false, 300, 500),
+        // No budget set: the workspace default.
+        (StudioModel::HdV30, false, 0, 60_000),
+    ];
+    for (model, quad, budget, faces) in cases {
+        let mut s = prop(model);
+        s.quad = quad;
+        s.face_limit = 0;
+        let filled = s.clone().with_budget(budget);
+        assert_eq!(
+            filled.face_limit, faces,
+            "{model:?} quad {quad} budget {budget}"
+        );
+        assert_eq!(studio_problem(&filled), None);
+    }
+    // A face limit already set stays.
+    let mut s = prop(StudioModel::HdV31);
+    s.face_limit = 8_000;
+    assert_eq!(s.with_budget(60_000).face_limit, 8_000);
 }

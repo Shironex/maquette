@@ -303,10 +303,13 @@ fn prepare(
         });
     let tripo_studio = match (&tripo, studio_send) {
         (Some(preset), true) => {
+            // Studio has no adaptive face limit (left out, it makes its
+            // maximum), so an adaptive one asks for the workspace budget.
             let settings = request
                 .tripo_studio
                 .clone()
-                .unwrap_or_else(|| TripoStudioSettings::from_preset(preset, request.variant));
+                .unwrap_or_else(|| TripoStudioSettings::from_preset(preset, request.variant))
+                .with_budget(workspace.config.budgets.tris_per_model);
             if let Some(problem) = studio_problem(&settings) {
                 return Err(CoreError::Invalid(problem));
             }

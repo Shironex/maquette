@@ -157,6 +157,11 @@ async fn an_agent_runs_a_tripo_studio_send_from_claim_to_inbox() {
     );
     assert_eq!(plan["model"]["args"]["idempotency_key"], json!(key));
     assert_eq!(plan["model"]["fill"], json!(["image_key"]));
+    // The prop preset's face limit is adaptive, which Studio does not have
+    // (left out, HD makes a million triangles): the send asks for the
+    // workspace's triangles per model.
+    assert_eq!(plan["model"]["args"]["face_limit"], json!(60_000), "{plan}");
+    assert_eq!(claimed["studioSettings"]["faceLimit"], json!(60_000));
     assert_eq!(plan["views"][0]["contentType"], json!("image/png"));
     assert!(
         plan["views"][0]["path"]

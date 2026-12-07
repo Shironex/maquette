@@ -7,7 +7,8 @@
 //!   granularity, and Maquette does not ask for parts);
 //! - `geometry_quality` goes to HD v3.1 only, `symmetry` to Smart Mesh P2
 //!   only, `quad` to HD and P2 (P1 makes triangles only);
-//! - a face limit of 0 is left out, so Tripo picks;
+//! - a face limit of 0 is left out (Studio then makes its maximum, so a
+//!   send fills it in from the workspace budget before it gets here);
 //! - multiview needs the front and at least one other view, else the front
 //!   (or the first image) goes to image to model.
 //!

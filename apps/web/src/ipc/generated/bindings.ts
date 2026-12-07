@@ -11290,7 +11290,12 @@ export type TripoStudioSettings = {
 	quad: boolean,
 	/**  Smart Mesh P2 only. */
 	symmetry: boolean,
-	/**  The face limit asked for; 0 leaves it to Tripo. */
+	/**
+	 *  The face limit asked for. 0 (adaptive) is filled in from the
+	 *  workspace's triangles per model when the send is made (see
+	 *  [`TripoStudioSettings::with_budget`]): Studio's own default is its
+	 *  maximum, a million triangles on HD.
+	 */
 	faceLimit: number,
 	texture: boolean,
 	/**  2K, 4K or 8K; only with a texture. */

@@ -14,6 +14,9 @@ use crate::presets::{
 
 /// The lowest face limit the Studio MCP takes.
 pub const STUDIO_MIN_FACES: u32 = 500;
+/// The triangles per model a send aims at when the workspace has no
+/// budget set: the workspace's own default.
+const DEFAULT_BUDGET: u32 = 60_000;
 /// Clips one send retargets at most, one task each.
 pub const STUDIO_MAX_ANIMATIONS: usize = 5;
 /// The longest motion id the Studio MCP takes.
@@ -175,7 +178,10 @@ pub struct TripoStudioSettings {
     pub quad: bool,
     /// Smart Mesh P2 only.
     pub symmetry: bool,
-    /// The face limit asked for; 0 leaves it to Tripo.
+    /// The face limit asked for. 0 (adaptive) is filled in from the
+    /// workspace's triangles per model when the send is made (see
+    /// [`TripoStudioSettings::with_budget`]): Studio's own default is its
+    /// maximum, a million triangles on HD.
     pub face_limit: u32,
     pub texture: bool,
     /// 2K, 4K or 8K; only with a texture.
@@ -190,7 +196,7 @@ pub struct TripoStudioSettings {
 
 impl TripoStudioSettings {
     /// What the Tripo preset of `variant` says, in Studio terms: its model,
-    /// texture and face limit (left to Tripo when Studio would refuse it),
+    /// texture and face limit (adaptive, 0, when Studio would refuse it),
     /// remove lighting on with a texture, triangles, and the preset's rig
     /// and clips for a character.
     pub fn from_preset(preset: &TripoPreset, variant: PresetVariant) -> Self {
@@ -231,6 +237,30 @@ impl TripoStudioSettings {
     pub fn animations(&self) -> &[String] {
         self.rig.as_ref().map_or(&[], |r| r.animations.as_slice())
     }
+
+    /// The face limit an adaptive (0) send asks for, from `budget`, the
+    /// workspace's triangles per model (the inbox check's budget): the
+    /// budget in triangles, half of it in quads (a quad is two triangles),
+    /// within the range Studio takes for the model.
+    pub fn budget_faces(&self, budget: u32) -> u32 {
+        let budget = if budget == 0 { DEFAULT_BUDGET } else { budget };
+        let faces = if self.quad { budget / 2 } else { budget };
+        faces.clamp(
+            STUDIO_MIN_FACES,
+            self.model.max_faces(self.quad, self.geometry_quality),
+        )
+    }
+
+    /// These settings with an adaptive (0) face limit filled in from
+    /// `budget` (see [`Self::budget_faces`]); a face limit already set
+    /// stays. Studio has no adaptive: left out, it makes its maximum.
+    #[must_use]
+    pub fn with_budget(mut self, budget: u32) -> Self {
+        if self.face_limit == 0 {
+            self.face_limit = self.budget_faces(budget);
+        }
+        self
+    }
 }
 
 /// The short name of a motion, for its key and its label: `walk` for
@@ -262,7 +292,7 @@ pub fn studio_problem(settings: &TripoStudioSettings) -> Option<String> {
         if !(STUDIO_MIN_FACES..=high).contains(&settings.face_limit) {
             let topology = if settings.quad { "quads" } else { "triangles" };
             return Some(format!(
-                "{} with {topology} takes a face limit from {} to {}, or 0 to leave it to Tripo.",
+                "{} with {topology} takes a face limit from {} to {}, or 0 to fit the workspace's triangles per model.",
                 model.label(),
                 crate::presets::group(STUDIO_MIN_FACES),
                 crate::presets::group(high)

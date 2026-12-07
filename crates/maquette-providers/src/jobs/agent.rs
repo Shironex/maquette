@@ -21,6 +21,8 @@ mod steps;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_faces;
+#[cfg(test)]
 mod tests_gate;
 #[cfg(test)]
 mod tests_gate2;
@@ -277,6 +279,10 @@ impl ProviderJobs {
         let mut held = None;
         let mut took_over = false;
         let mut nonce = String::new();
+        let budget = self
+            .shared
+            .workspace()
+            .map_or(0, |w| w.config.budgets.tris_per_model);
         let changed = update_saved(&self.shared, &key, |stored| {
             let job = &stored.job;
             if job.provider != Provider::TripoStudio {
@@ -311,6 +317,17 @@ impl ProviderJobs {
                         state_word(state)
                     )));
                 }
+            }
+            // A send made before adaptive face limits were filled in asks
+            // for the budget too, unless its model task already went out.
+            let model_sent = stored.chain.studio.as_ref().is_some_and(|s| {
+                s.steps
+                    .iter()
+                    .any(|step| step.kind == StudioStepKind::Model)
+            });
+            let settings = settings_of(&stored.job);
+            if !model_sent && settings.face_limit == 0 {
+                stored.job.tripo_studio = Some(settings.with_budget(budget));
             }
             let studio = stored.chain.studio.get_or_insert_with(StudioChain::new);
             if studio.nonce.is_empty() {
