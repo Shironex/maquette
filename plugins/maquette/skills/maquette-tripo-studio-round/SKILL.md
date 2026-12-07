@@ -62,8 +62,8 @@ in the app: agents may propose a tour, never apply one.
   for multiview).
 - `plan.model`: the Studio `tool` (`tripo_image_to_model` or `tripo_multiview_to_model`), its
   `args` (the idempotency key among them) and `fill`, the arguments you add yourself.
-- `plan.rig` (or null) and `plan.retarget` (one entry per clip, with `motion` and, when set,
-  `lookup`).
+- `plan.rig` (or null) and `plan.retarget` (one entry per clip, with `motion`, `lookup` when set,
+  and `clipFrom`: where that clip's own file comes from for the delivery).
 - `agent.steps`: tasks already reported, after a restart or a takeover. Do not start those again:
   recover them by key and continue from the next step.
 
@@ -104,21 +104,37 @@ Only when `plan.rig` is not null, after the model succeeded:
    `lookup.name`; put its id in `motion_id`. Call `tripo_retarget_model` with the entry's
    `call.args`, `source_model_id` set to the rigged model's id. Report `step: "retarget"` with the
    entry's `motion`.
-3. A clip that fails or has no matching preset: report it failed and go on; the delivery names
+3. Poll each retarget to success and report it with its `modelId`. Studio keeps every clip as
+   its own skeleton only GLB (one skin, one animation, no mesh): note the task's
+   `retarget_result.download_url` (`tripo_get_model_task`), or find the clip later in
+   `tripo_get_model_asset`'s `animations` on the rigged model. Keep the URL in a shell variable.
+4. A clip that fails or has no matching preset: report it failed and go on; the delivery names
    the missing clips. A failed rig fails the send (step 7).
 
 ## 6. Deliver
 
-1. `tripo_get_model_asset` on the last model id (the rigged one for a character); it gives
-   `model_url`, the owned GLB, without spending export quota.
+1. `tripo_get_model_asset` on the model id (the rigged one for a character); it gives
+   `model_url`, the owned GLB, without spending export quota. For a character that file has the
+   mesh and the skin but no animation: the clips come separately (next step).
 2. Download it to a scratch folder outside the workspace and the repo (Maquette refuses a link or
    a file inside the workspace's own folders): `curl --http2 -fsS -o <scratch>/<id>.glb "$MODEL_URL"`.
-3. `deliver_studio_model` `{ project, id, claim, path, credits? }` with the absolute path. Maquette
-   checks it is a GLB, unpacks meshopt compression, copies it into the inbox as the asset's next
-   version and ends your claim. `credits` is the whole send's cost when Studio said so.
-4. The answer has `inboxFile`; `get_inbox_checks` `{ id }` reads its checks. Accepting is the
-   person's call unless they asked you to (`maquette-by-hand-round`, step 5, explains the checks).
-   A rigged character with a rig problem goes to `maquette-character-rig`.
+3. Characters: download each successful retarget's clip the same way, one `.glb` per motion, from
+   its `retarget_result.download_url` or its `animations` entry in `tripo_get_model_asset`
+   (`curl --http2 -fsS -o <scratch>/<id>-walk.glb "$CLIP_URL"`). Do not use `tripo_export_model`
+   to bake them in: it may spend export quota, and Maquette adds the clips itself for free.
+4. `deliver_studio_model` `{ project, id, claim, path, clips?, credits? }` with absolute paths;
+   `clips` is `[{ path, motion }]`, `motion` as the retarget entry names it (`preset:walk`) or its
+   short name (`walk`). Maquette checks every file is a GLB, unpacks meshopt compression, adds the
+   clips to the model by bone name, copies it into the inbox as the asset's next version and ends
+   your claim. A clip of a motion the send does not list, or a path it cannot read, refuses the
+   whole delivery: fix it and deliver again. `credits` is the whole send's cost when Studio said so.
+5. The answer has `inboxFile` and `clips`: every clip the send asked for with `status` `added`,
+   `in-model`, `refused` (with `reason`, such as bones that do not match), `not-delivered`
+   (retargeted, but you passed no file) or `not-retargeted`. Report any that are not `added` or
+   `in-model` to the person. `get_inbox_checks` `{ id }` reads its checks; the clips row names
+   asked for clips the model came without. Accepting is the person's call unless they asked you
+   to (`maquette-by-hand-round`, step 5, explains the checks). A rigged character with a rig
+   problem goes to `maquette-character-rig`.
 
 ## 7. Fail or recover
 
@@ -134,5 +150,5 @@ Only when `plan.rig` is not null, after the model succeeded:
 - Stop at `waiting for approval` and report; the person answers in the app.
 - Stop when the Tripo Studio MCP is not connected or refuses to sign in: tell the person, and claim
   nothing.
-- Finish by listing per send: the asset, what landed (inbox file, unpacked, warnings), what failed
-  and why, and anything still waiting (`list_studio_jobs`).
+- Finish by listing per send: the asset, what landed (inbox file, unpacked, clips, warnings), what
+  failed and why, and anything still waiting (`list_studio_jobs`).

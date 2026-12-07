@@ -958,8 +958,11 @@ queue, the settings, the ledger and the inbox.
   values (model ids such as `v3.1-20260211` and `Nexus-v2.0-20260801`, `standard`/`detailed`/
   `extreme` texture, rig topology and spec, up to five clips). `from_preset` maps the Tripo preset
   into it; `studio_problem` refuses what Studio would (quads on P1, symmetry off P2, detailed
-  geometry off v3.1, a face limit outside 500 to the model's maximum). They are saved on the job
-  as `tripo_studio`.
+  geometry off v3.1, a face limit outside 500 to the model's maximum). Studio has no adaptive face
+  limit (left out, HD makes a million triangles), so `with_budget` fills a 0 in as the send is made
+  (`jobs/send.rs`), or at the claim for an older record whose model task has not gone out: the
+  workspace's triangles per model, half of it in quads, clamped to the model's range. They are
+  saved on the job as `tripo_studio`.
 - **Calls.** `studio/args.rs` turns the settings into the exact calls (`plan`): the views to
   upload and the model call argument each object key goes in, `tripo_image_to_model` or
   `tripo_multiview_to_model` by Tripo's rules (no pbr, quality or delight without a texture,
@@ -985,7 +988,16 @@ queue, the settings, the ledger and the inbox.
   (a Rust port of the reference decoder: Studio's downloads are meshopt compressed and the inbox
   checks read the geometry; the sizes a file claims are never trusted: all views together may
   unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
-  character and settles.
+  character and settles. Studio keeps each retargeted clip as its own skeleton only GLB and the
+  rigged model's `model_url` has none, so the agent passes the clip files too (`clips`, read with
+  the same rules as the model): `jobs/agent/clips.rs` adds them with `maquette_glb::add_clips`,
+  which copies each channel's keys onto the model's node of the same name (a rig prefix such as
+  `mixamorig:` aside) without Blender, refusing a clip when fewer than half its keys find a bone.
+  The answer and the message say, for every clip the send asked for, whether it was added, was in
+  the model already, was refused, retargeted but not delivered, or never retargeted;
+  `send_notes` hands the asked for clip names to the inbox checks, whose clips row names any
+  the model came without. Baking them in with `tripo_export_model` is not used: it may spend
+  export quota.
 - **Sync safety.** `providers.json` is synced between computers, and a Maquette that predates
   Studio cannot read a file holding a `tripo-studio` send (it reads no jobs, and its next save
   would replace the file and lose the task ids). `FILE_VERSION` stays 1: the new fields are
