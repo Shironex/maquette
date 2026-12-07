@@ -114,6 +114,27 @@ export function studioMaxFaces(
   return model === 'v3.1-20260211' && geometry === 'detailed' ? 2_000_000 : 1_000_000;
 }
 
+/** The triangles per model a send aims at when the workspace has none set. */
+const DEFAULT_BUDGET = 60_000;
+
+/**
+ * The face limit an Auto (0) send asks for, as the core works it out: Studio
+ * has no adaptive (left out, HD makes a million triangles), so it is the
+ * workspace's triangles per model, half of it in quads, within the model's range.
+ */
+export function studioBudgetFaces(settings: TripoStudioSettings, trisPerModel?: number): number {
+  const budget = trisPerModel && trisPerModel > 0 ? trisPerModel : DEFAULT_BUDGET;
+  const faces = settings.quad ? Math.floor(budget / 2) : budget;
+  const high = studioMaxFaces(settings.model, settings.quad, settings.geometryQuality);
+  return Math.min(high, Math.max(STUDIO_MIN_FACES, faces));
+}
+
+/** The faces a send asks for, in words: its own limit, or Auto's from the budget. */
+const facesWords = (settings: TripoStudioSettings, trisPerModel?: number) =>
+  settings.faceLimit
+    ? `${formatCount(settings.faceLimit)} faces`
+    : `auto polycount (${formatCount(studioBudgetFaces(settings, trisPerModel))} faces)`;
+
 /** What each control does for a model, so the form hides or disables the rest. */
 export function studioFieldRules(settings: TripoStudioSettings) {
   const { model } = settings;
@@ -163,8 +184,8 @@ export function studioFromPreset(preset: TripoPreset, variant: PresetVariant): T
 /**
  * The settings after a change, with everything the model or the texture
  * switch rules out put back: the form only ever holds a request the core
- * accepts. A face limit of 0 stays (Tripo picks); any other is clamped to
- * the range for the model.
+ * accepts. A face limit of 0 stays (Auto: the send asks for the workspace
+ * budget); any other is clamped to the range for the model.
  */
 export function normalizeStudio(
   next: TripoStudioSettings,
@@ -229,13 +250,19 @@ export function studioProblem(settings: TripoStudioSettings): string | null {
 const label = <T extends string>(list: readonly { value: T; label: string }[], value: T) =>
   list.find(o => o.value === value)?.label ?? value;
 
-/** "HD Model v3.1, 50,000 faces, 2K, PBR, rig (Mixamo)": a Studio send in a line. */
-export function studioSettingsSummary(settings: TripoStudioSettings): string {
+/**
+ * "HD Model v3.1, 50,000 faces, 2K, PBR, rig (Mixamo)": a Studio send in a
+ * line. `trisPerModel` is the workspace budget an Auto polycount asks for.
+ */
+export function studioSettingsSummary(
+  settings: TripoStudioSettings,
+  trisPerModel?: number
+): string {
   const { rig } = settings;
   return [
     `Tripo Studio ${modelInfo(settings.model).label}`,
     settings.geometryQuality === 'detailed' ? 'detailed geometry' : null,
-    settings.faceLimit ? `${formatCount(settings.faceLimit)} faces` : 'auto polycount',
+    facesWords(settings, trisPerModel),
     settings.quad ? 'quads' : null,
     settings.symmetry ? 'symmetry' : null,
     settings.texture ? label(STUDIO_TEXTURE_SIZES, settings.textureQuality) : 'no texture',

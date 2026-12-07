@@ -35,6 +35,7 @@ export function useSendForm(options: SendOptions, draft: SendDraft) {
   const allJobs = useProvidersStore(s => s.jobs);
   const setView = useAppStore(s => s.setView);
   const catalog = useCatalog();
+  const trisPerModel = useAppStore(s => s.workspace?.config.budgets.trisPerModel);
   const service = draft.service;
   const agent = draft.provider === 'tripo-studio';
   const problem = agent
@@ -57,7 +58,7 @@ export function useSendForm(options: SendOptions, draft: SendDraft) {
       : draft.meshy.multiView;
   const smart = service === 'meshy' && isSmartTopology(draft.meshy.aiModel);
   const summary = agent
-    ? studioSettingsSummary(draft.tripoStudio)
+    ? studioSettingsSummary(draft.tripoStudio, trisPerModel)
     : studio
       ? studioSummary(draft.tripo, draft.studio, catalog.tripoModels)
       : service === 'tripo'

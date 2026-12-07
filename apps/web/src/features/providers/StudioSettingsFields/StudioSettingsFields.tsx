@@ -89,7 +89,7 @@ export default function StudioSettingsFields({
         <NumberField
           label="Polycount"
           aria-label={`Polycount${of}`}
-          title={`Faces to ask for, ${topology}. Auto leaves it to Tripo.`}
+          title={`Faces to ask for, ${topology}. Auto asks for the workspace's triangles per model.`}
           value={value.faceLimit}
           min={0}
           max={rules.maxFaces}

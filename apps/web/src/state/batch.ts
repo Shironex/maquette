@@ -276,7 +276,7 @@ export function batchProblem(draft: BatchDraft, catalog: Catalog): string | null
  * The settings lines of a batch: one per kind with assets that follow the
  * batch, then one per customised asset with just what it changes.
  */
-export function batchLines(draft: BatchDraft, catalog: Catalog): string[] {
+export function batchLines(draft: BatchDraft, catalog: Catalog, trisPerModel?: number): string[] {
   const label = { prop: 'Props', character: 'Characters' } as const;
   const kinds = variantsUsed({
     items: draft.items.filter(i => !isCustom(draft, i)),
@@ -284,7 +284,7 @@ export function batchLines(draft: BatchDraft, catalog: Catalog): string[] {
     v =>
       `${label[v]}: ${
         agentBatch(draft)
-          ? studioSettingsSummary(draft.tripoStudio[v])
+          ? studioSettingsSummary(draft.tripoStudio[v], trisPerModel)
           : studioBatch(draft)
             ? studioSummary(draft.tripo[v], draft.studio[v], catalog.tripoModels)
             : draft.service === 'tripo'

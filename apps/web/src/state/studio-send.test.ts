@@ -5,6 +5,7 @@ import {
   STUDIO_MIN_FACES,
   normalizeStudio,
   stepLabel,
+  studioBudgetFaces,
   studioDefaultsFor,
   studioFieldRules,
   studioFromPreset,
@@ -161,8 +162,18 @@ describe('Tripo Studio words', () => {
       )
     ).toBe('Tripo Studio HD Model v3.1, 50,000 faces, 2K, PBR, rig (Mixamo)');
     expect(studioSettingsSummary(hd({ texture: false }))).toBe(
-      'Tripo Studio HD Model v3.1, auto polycount, no texture'
+      'Tripo Studio HD Model v3.1, auto polycount (60,000 faces), no texture'
     );
+    // Auto asks for the workspace budget, half of it in quads, within the model's range.
+    expect(studioSettingsSummary(hd({ texture: false }), 40_000)).toContain(
+      'auto polycount (40,000 faces)'
+    );
+    expect(studioBudgetFaces(hd({ quad: true }), 60_000)).toBe(30_000);
+    expect(studioBudgetFaces(hd({ model: 'Nexus-v1.0-20260214' }), 60_000)).toBe(20_000);
+    expect(studioBudgetFaces(hd({ model: 'Nexus-v2.0-20260801', quad: true }), 60_000)).toBe(
+      25_000
+    );
+    expect(studioBudgetFaces(hd({}), 300)).toBe(500);
     expect(stepLabel({ kind: 'model', motion: null })).toBe('Model');
     expect(stepLabel({ kind: 'rig', motion: null })).toBe('Rig');
     expect(stepLabel({ kind: 'retarget', motion: 'preset:biped:walk' })).toBe('Animation: walk');
