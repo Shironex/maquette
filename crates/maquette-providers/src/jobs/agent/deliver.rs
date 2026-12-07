@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use super::clips::{StudioClip, check_clips, clips_line, merge, read_clips};
 use super::steps::step_done;
 use super::{
-    Delivered, MAX_DELIVERY_BYTES, StudioError, StudioResult, check_claim, not_studio, settings_of,
-    state_word,
+    Delivered, MAX_CLIP_FILE_BYTES, MAX_DELIVERY_BYTES, StudioError, StudioResult, check_claim,
+    not_studio, settings_of, state_word,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::jobs::records::write_inbox;
@@ -57,8 +57,10 @@ impl ProviderJobs {
         Self::check_delivery(&stored, claim)?;
         let settings = settings_of(&stored.job);
         let motions = check_clips(&settings, clips)?;
-        let bytes = read_glb(&workspace, file)?;
-        let files = read_clips(&workspace, clips, read_glb)?;
+        let bytes = read_glb(&workspace, file, MAX_DELIVERY_BYTES, "a delivery")?;
+        let files = read_clips(&workspace, clips, |workspace, path| {
+            read_glb(workspace, path, MAX_CLIP_FILE_BYTES, "a clip file")
+        })?;
         let (bytes, unpacked, note) = match maquette_glb::meshopt::unpack_glb(&bytes) {
             Ok(Some(plain)) => (plain, true, None),
             Ok(None) => (bytes, false, None),
@@ -229,10 +231,26 @@ fn is_inside(path: &Path, folder: &Path) -> bool {
     }
 }
 
+/// A limit in words: `1 GB`, `64 MB`.
+fn size_word(bytes: u64) -> String {
+    let mb = bytes >> 20;
+    if mb >= 1024 && mb % 1024 == 0 {
+        format!("{} GB", mb >> 10)
+    } else {
+        format!("{mb} MB")
+    }
+}
+
 /// Reads the GLB an agent delivers: a local `.glb` file, nothing else. Not
 /// a link (it could point anywhere), not inside Maquette's own folders of
-/// the workspace, and read through a size limit.
-pub(super) fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>> {
+/// the workspace, and read through `limit` bytes (`what` names the file's
+/// kind in the refusal).
+pub(super) fn read_glb(
+    workspace: &Workspace,
+    file: &Path,
+    limit: u64,
+    what: &str,
+) -> CoreResult<Vec<u8>> {
     let is_glb_name = file
         .extension()
         .and_then(|e| e.to_str())
@@ -268,11 +286,12 @@ pub(super) fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>
     }
     let too_big = || {
         CoreError::Invalid(format!(
-            "{} is over 1 GB, more than a delivery takes.",
-            file.display()
+            "{} is over {}, more than {what} takes.",
+            file.display(),
+            size_word(limit)
         ))
     };
-    if meta.len() > MAX_DELIVERY_BYTES {
+    if meta.len() > limit {
         return Err(too_big());
     }
     let handle = fs::File::open(file).map_err(|e| CoreError::io(file, e))?;
@@ -283,7 +302,7 @@ pub(super) fn read_glb(workspace: &Workspace, file: &Path) -> CoreResult<Vec<u8>
             file.display()
         )));
     }
-    let bytes = read_bounded(handle, MAX_DELIVERY_BYTES)
+    let bytes = read_bounded(handle, limit)
         .map_err(|e| CoreError::io(file, e))?
         .ok_or_else(too_big)?;
     if !is_glb(&bytes) {
@@ -339,7 +358,7 @@ mod tests {
             config: Default::default(),
             generation: 1,
         };
-        let message = read_glb(&workspace, &file)
+        let message = read_glb(&workspace, &file, 1 << 20, "a delivery")
             .expect_err("refused")
             .to_string();
         assert!(message.contains("cannot be resolved"), "{message}");
@@ -348,6 +367,12 @@ mod tests {
             root: dir.path().to_path_buf(),
             ..workspace
         };
-        read_glb(&here, &file).expect("a file beside the folders");
+        read_glb(&here, &file, 1 << 20, "a delivery").expect("a file beside the folders");
+        // The same file is too much for a smaller limit.
+        let size = std::fs::metadata(&file).expect("meta").len();
+        let message = read_glb(&here, &file, size - 1, "a clip file")
+            .expect_err("over the limit")
+            .to_string();
+        assert!(message.contains("more than a clip file takes"), "{message}");
     }
 }
