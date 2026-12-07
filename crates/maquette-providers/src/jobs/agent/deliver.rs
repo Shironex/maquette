@@ -234,7 +234,7 @@ fn is_inside(path: &Path, folder: &Path) -> bool {
 /// A limit in words: `1 GB`, `64 MB`.
 fn size_word(bytes: u64) -> String {
     let mb = bytes >> 20;
-    if mb >= 1024 && mb % 1024 == 0 {
+    if mb >= 1024 && mb.is_multiple_of(1024) {
         format!("{} GB", mb >> 10)
     } else {
         format!("{mb} MB")
