@@ -15,7 +15,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::jobs::Workspace;
 use crate::studio::settings::motion_name;
 use crate::studio::{StudioStep, StudioStepKind, StudioTaskStatus, TripoStudioSettings};
-use maquette_glb::add_clips::{ClipAdded, ClipFile, add_clips, animation_names};
+use maquette_glb::add_clips::{ClipAdded, ClipFile, MAX_CLIP_BYTES, add_clips, animation_names};
 
 /// A clip file the agent delivers with the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,16 +83,29 @@ pub(super) fn check_clips(
         .collect()
 }
 
-/// Reads every clip file with the same rules as the model (`read`), so a
-/// wrong path stops the delivery before anything lands.
+/// What reading a clip file gave: its bytes, or the reason to refuse that
+/// clip alone (it is over the size a clip may be).
+pub(super) type ClipRead = Result<Vec<u8>, String>;
+
+/// Reads every clip file with the same rules as the model (`read`, which
+/// answers `None` for a file over the clip size), so a wrong path stops the
+/// delivery before anything lands while an oversized file refuses only its
+/// own clip.
 pub(super) fn read_clips(
     workspace: &Workspace,
     clips: &[StudioClip],
-    read: impl Fn(&Workspace, &Path) -> CoreResult<Vec<u8>>,
-) -> CoreResult<Vec<Vec<u8>>> {
+    read: impl Fn(&Workspace, &Path) -> CoreResult<Option<Vec<u8>>>,
+) -> CoreResult<Vec<ClipRead>> {
     clips
         .iter()
-        .map(|clip| read(workspace, &clip.path))
+        .map(|clip| {
+            Ok(read(workspace, &clip.path)?.ok_or_else(|| {
+                format!(
+                    "it is over {} MB, more than a skeleton only clip needs",
+                    MAX_CLIP_BYTES >> 20
+                )
+            }))
+        })
         .collect()
 }
 
@@ -102,39 +115,58 @@ pub(super) fn read_clips(
 pub(super) fn merge(
     model: Vec<u8>,
     motions: &[String],
-    files: &[Vec<u8>],
+    files: &[ClipRead],
     settings: &TripoStudioSettings,
     steps: &[StudioStep],
 ) -> (Vec<u8>, Vec<ClipOutcome>) {
     let names: Vec<&str> = motions.iter().map(|m| motion_name(m)).collect();
-    let wanted: Vec<ClipFile<'_>> = names
+    // The clips that were read, with where each stands among `motions`.
+    let (at, wanted): (Vec<usize>, Vec<ClipFile<'_>>) = names
         .iter()
         .zip(files)
-        .map(|(name, bytes)| ClipFile {
-            name,
-            bytes: bytes.as_slice(),
+        .enumerate()
+        .filter_map(|(n, (name, read))| {
+            let bytes = read.as_deref().ok()?;
+            Some((n, ClipFile { name, bytes }))
+        })
+        .unzip();
+    let mut added: Vec<Option<ClipAdded>> = files
+        .iter()
+        .map(|read| {
+            read.as_ref()
+                .err()
+                .map(|why| ClipAdded::Refused(why.clone()))
         })
         .collect();
-    let (bytes, added, present) = if wanted.is_empty() {
-        let present = animation_names(&model);
-        (model, Vec::new(), present)
+    let (bytes, present) = if wanted.is_empty() {
+        (model, None)
     } else {
         match add_clips(&model, &wanted) {
-            Ok(merged) => (merged.bytes, merged.clips, merged.animations),
+            Ok(merged) => {
+                for (n, result) in at.iter().zip(merged.clips) {
+                    added[*n] = Some(result);
+                }
+                (merged.bytes, Some(merged.animations))
+            }
             Err(err) => {
-                let present = animation_names(&model);
-                let refused = vec![ClipAdded::Refused(err.to_string()); wanted.len()];
-                (model, refused, present)
+                for n in &at {
+                    added[*n] = Some(ClipAdded::Refused(err.to_string()));
+                }
+                (model, None)
             }
         }
     };
+    let present = present.unwrap_or_else(|| animation_names(&bytes));
     let outcomes = settings
         .animations()
         .iter()
         .map(|motion| {
             let name = motion_name(motion).to_string();
             let delivered = motions.iter().position(|m| m == motion);
-            let (status, reason) = match delivered.and_then(|n| added.get(n)) {
+            let (status, reason) = match delivered
+                .and_then(|n| added.get(n))
+                .and_then(Option::as_ref)
+            {
                 Some(ClipAdded::Added { .. }) => (ClipStatus::Added, None),
                 Some(ClipAdded::AlreadyThere) => (ClipStatus::InModel, None),
                 Some(ClipAdded::Refused(reason)) => (ClipStatus::Refused, Some(reason.clone())),

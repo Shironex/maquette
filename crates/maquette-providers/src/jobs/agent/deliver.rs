@@ -59,7 +59,7 @@ impl ProviderJobs {
         let motions = check_clips(&settings, clips)?;
         let bytes = read_glb(&workspace, file, MAX_DELIVERY_BYTES, "a delivery")?;
         let files = read_clips(&workspace, clips, |workspace, path| {
-            read_glb(workspace, path, MAX_CLIP_FILE_BYTES, "a clip file")
+            read_glb_within(workspace, path, MAX_CLIP_FILE_BYTES)
         })?;
         let (bytes, unpacked, note) = match maquette_glb::meshopt::unpack_glb(&bytes) {
             Ok(Some(plain)) => (plain, true, None),
@@ -251,6 +251,23 @@ pub(super) fn read_glb(
     limit: u64,
     what: &str,
 ) -> CoreResult<Vec<u8>> {
+    read_glb_within(workspace, file, limit)?.ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "{} is over {}, more than {what} takes.",
+            file.display(),
+            size_word(limit)
+        ))
+    })
+}
+
+/// [`read_glb`] that answers `None` for a file over `limit` bytes instead of
+/// refusing it, so a caller can refuse just that file. Every other problem
+/// with the file is still an error.
+pub(super) fn read_glb_within(
+    workspace: &Workspace,
+    file: &Path,
+    limit: u64,
+) -> CoreResult<Option<Vec<u8>>> {
     let is_glb_name = file
         .extension()
         .and_then(|e| e.to_str())
@@ -284,15 +301,8 @@ pub(super) fn read_glb(
             file.display()
         )));
     }
-    let too_big = || {
-        CoreError::Invalid(format!(
-            "{} is over {}, more than {what} takes.",
-            file.display(),
-            size_word(limit)
-        ))
-    };
     if meta.len() > limit {
-        return Err(too_big());
+        return Ok(None);
     }
     let handle = fs::File::open(file).map_err(|e| CoreError::io(file, e))?;
     // The file just opened is the one that was checked.
@@ -302,16 +312,16 @@ pub(super) fn read_glb(
             file.display()
         )));
     }
-    let bytes = read_bounded(handle, limit)
-        .map_err(|e| CoreError::io(file, e))?
-        .ok_or_else(too_big)?;
+    let Some(bytes) = read_bounded(handle, limit).map_err(|e| CoreError::io(file, e))? else {
+        return Ok(None);
+    };
     if !is_glb(&bytes) {
         return Err(CoreError::Invalid(format!(
             "{} is not a GLB (it does not start with glTF). Download it again.",
             file.display()
         )));
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 #[cfg(test)]

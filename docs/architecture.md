@@ -990,7 +990,8 @@ queue, the settings, the ledger and the inbox.
   unpack to 512 MiB, checked before each view is decoded), writes it with `write_inbox`, marks a
   character and settles. Studio keeps each retargeted clip as its own skeleton only GLB and the
   rigged model's `model_url` has none, so the agent passes the clip files too (`clips`, read with
-  the same rules as the model): `jobs/agent/clips.rs` adds them with `maquette_glb::add_clips`,
+  the same rules as the model, except that a clip file over 64 MB is refused alone, with its
+  reason, instead of the whole delivery): `jobs/agent/clips.rs` adds them with `maquette_glb::add_clips`,
   which copies each channel's keys onto the model's node of the same name (a rig prefix such as
   `mixamorig:` aside) without Blender, refusing a clip when fewer than half its keys find a bone.
   The answer and the message say, for every clip the send asked for, whether it was added, was in

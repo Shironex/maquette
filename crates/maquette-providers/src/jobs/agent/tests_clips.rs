@@ -165,6 +165,47 @@ fn a_clip_of_another_skeleton_is_refused_and_the_model_still_lands() {
 }
 
 #[test]
+fn an_oversized_clip_file_is_refused_alone_and_the_rest_lands() {
+    let world = World::new();
+    let (id, claim) = rigged(&world, &["preset:idle", "preset:walk"]);
+    let model = world.glb("hero.glb", &character_still());
+    let idle = clip(&world, "idle");
+    let big = world.root.join("walk-clip.glb");
+    let file = std::fs::File::create(&big).expect("file");
+    file.set_len(maquette_glb::add_clips::MAX_CLIP_BYTES as u64 + 1)
+        .expect("size");
+    let delivered = world
+        .jobs
+        .deliver_studio(
+            PROJECT,
+            &id,
+            &claim,
+            &model,
+            &[
+                StudioClip {
+                    motion: "walk".into(),
+                    path: big,
+                },
+                StudioClip {
+                    motion: "idle".into(),
+                    path: idle,
+                },
+            ],
+            None,
+        )
+        .expect("deliver");
+    assert_eq!(
+        statuses(&delivered.clips),
+        vec![("idle", ClipStatus::Added), ("walk", ClipStatus::Refused)]
+    );
+    assert_eq!(
+        delivered.clips[1].reason.as_deref(),
+        Some("it is over 64 MB, more than a skeleton only clip needs")
+    );
+    assert_eq!(delivered.job.state, JobState::Inbox);
+}
+
+#[test]
 fn clips_the_send_did_not_ask_for_or_cannot_be_read_stop_the_delivery() {
     let world = World::new();
     let (id, claim) = rigged(&world, &["preset:idle"]);
