@@ -110,7 +110,9 @@ fn counts_and_strides_that_overflow_or_pass_the_limit_are_refused() {
     let views = vec![compressed(0, stream.len(), 1 << 31, 4, 16)];
     assert_eq!(
         unpack_glb(&model(views, &stream)),
-        Err(UnpackError::TooLarge)
+        Err(UnpackError::TooLarge {
+            limit: MAX_UNPACKED
+        })
     );
     assert_eq!(MAX_UNPACKED, 512 << 20);
 }
@@ -124,7 +126,10 @@ fn views_that_each_fit_but_not_together_are_refused() {
     let three = model(vec![view.clone(), view.clone(), view.clone()], &stream);
     let two = model(vec![view.clone(), view.clone()], &stream);
     assert!(unpack_within(&two, 1 << 20).expect("two fit").is_some());
-    assert_eq!(unpack_within(&three, 1 << 20), Err(UnpackError::TooLarge));
+    assert_eq!(
+        unpack_within(&three, 1 << 20),
+        Err(UnpackError::TooLarge { limit: 1 << 20 })
+    );
 }
 
 #[test]
@@ -139,8 +144,19 @@ fn plain_views_over_the_same_bytes_count_each_time() {
     views.extend(std::iter::repeat_n(plain, 10));
     assert_eq!(
         unpack_within(&model(views, &bin), 2 << 20),
-        Err(UnpackError::TooLarge)
+        Err(UnpackError::TooLarge { limit: 2 << 20 })
     );
+}
+
+#[test]
+fn the_too_large_message_names_the_limit_used() {
+    let clip = UnpackError::TooLarge { limit: 64 << 20 }.to_string();
+    assert!(clip.contains("(64 MiB)"), "{clip}");
+    let model = UnpackError::TooLarge {
+        limit: MAX_UNPACKED,
+    }
+    .to_string();
+    assert!(model.contains("(512 MiB)"), "{model}");
 }
 
 #[test]

@@ -39,9 +39,9 @@ pub enum UnpackError {
     Invalid { view: usize, reason: &'static str },
     /// The compressed data of a buffer view is broken.
     Decode { view: usize, error: DecodeError },
-    /// The unpacked model is larger than [`MAX_UNPACKED`] or than a GLB can
-    /// be.
-    TooLarge,
+    /// The unpacked model is larger than the `limit` it was unpacked under
+    /// ([`MAX_UNPACKED`] by default) or than a GLB can be.
+    TooLarge { limit: usize },
 }
 
 impl fmt::Display for UnpackError {
@@ -65,8 +65,10 @@ impl fmt::Display for UnpackError {
             Self::Decode { view, error } => {
                 write!(f, "Buffer view {view} could not be decompressed: {error}.")
             }
-            Self::TooLarge => f.write_str(
-                "The unpacked model would be larger than Maquette unpacks (512 MiB) or a GLB file can be.",
+            Self::TooLarge { limit } => write!(
+                f,
+                "The unpacked model would be larger than Maquette unpacks here ({} MiB) or a GLB file can be.",
+                limit >> 20
             ),
         }
     }
@@ -141,7 +143,11 @@ fn write(root: &Value, bin: &[u8]) -> Result<Vec<u8>, UnpackError> {
     }
     let bin_chunk = if bin.is_empty() { 0 } else { 8 + bin.len() };
     let total = 12 + 8 + json.len() + bin_chunk;
-    let word = |n: usize| u32::try_from(n).map_err(|_| UnpackError::TooLarge);
+    let word = |n: usize| {
+        u32::try_from(n).map_err(|_| UnpackError::TooLarge {
+            limit: u32::MAX as usize,
+        })
+    };
     let mut out = Vec::with_capacity(total);
     out.extend_from_slice(b"glTF");
     out.extend_from_slice(&2u32.to_le_bytes());
@@ -195,6 +201,7 @@ fn decode_view(
     ext: &Value,
     bin: Option<&[u8]>,
     room: usize,
+    limit: usize,
 ) -> Result<Vec<u8>, UnpackError> {
     let invalid = |reason| UnpackError::Invalid {
         view: index,
@@ -232,7 +239,7 @@ fn decode_view(
         error: DecodeError::BadCount(count),
     })?;
     if size > room {
-        return Err(UnpackError::TooLarge);
+        return Err(UnpackError::TooLarge { limit });
     }
     decode_gltf_buffer(source, count, stride, mode, filter)
         .map_err(|error| UnpackError::Decode { view: index, error })
@@ -245,6 +252,7 @@ fn plain_view(
     view: &Value,
     bin: Option<&[u8]>,
     room: usize,
+    limit: usize,
 ) -> Result<Vec<u8>, UnpackError> {
     let invalid = |reason| UnpackError::Invalid {
         view: index,
@@ -264,7 +272,7 @@ fn plain_view(
         .and_then(|end| bin.get(offset..end))
         .ok_or(invalid("the data runs past the end of the file"))?;
     if data.len() > room {
-        return Err(UnpackError::TooLarge);
+        return Err(UnpackError::TooLarge { limit });
     }
     Ok(data.to_vec())
 }
@@ -347,8 +355,8 @@ pub(crate) fn unpack_within(bytes: &[u8], limit: usize) -> Result<Option<Vec<u8>
             // padding that follows what this one promises.
             let room = limit.saturating_sub(bin.len().saturating_add(LENGTH_SLACK));
             let data = match view_extension(view) {
-                Some(ext) => decode_view(index, ext, own, room)?,
-                None => plain_view(index, view, own, room)?,
+                Some(ext) => decode_view(index, ext, own, room, limit)?,
+                None => plain_view(index, view, own, room, limit)?,
             };
             let declared = uint(view, "byteLength").unwrap_or(0);
             let (offset, mut length) = (bin.len(), data.len());
