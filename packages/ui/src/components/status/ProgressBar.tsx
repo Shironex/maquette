@@ -30,9 +30,9 @@ export function ProgressBar({
   return (
     <div className={cn('flex min-w-30 flex-col gap-1.5', className)}>
       {label ? (
-        <div className="flex justify-between text-meta text-fg-dim">
+        <div className="flex justify-between gap-2 text-meta text-fg-dim">
           <span>{label}</span>
-          <span className="text-fg-mute tabular-nums">
+          <span className="shrink-0 text-fg-mute tabular-nums">
             {valueLabel ?? (known ? `${Math.round(v)}%` : '')}
           </span>
         </div>

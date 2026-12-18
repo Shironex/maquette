@@ -40,5 +40,6 @@ mod ship_folders;
 mod ship_gate;
 mod start;
 mod start_waiting;
+mod studio;
 mod trash;
 mod views;

@@ -40,7 +40,7 @@ pub(super) fn primitive_islands(
     name: &str,
 ) -> Option<Islands> {
     let reader = prim.reader(|b| buffers.get(b.index()).and_then(|x| x.as_deref()));
-    let positions: Vec<Vec3> = reader.read_positions()?.collect();
+    let positions: Vec<Vec3> = crate::positions::read(prim, buffers)?;
     if positions.len() < 3 {
         return None;
     }

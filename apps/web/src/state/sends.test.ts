@@ -20,7 +20,15 @@ describe('sendCounts', () => {
       job('by-hand', 'inbox'),
       job('meshy', 'cancelled'),
     ]);
-    expect(counts).toEqual({ inFlight: 3, api: 2, hand: 1, toMake: 1, approval: 1, failed: 1 });
+    expect(counts).toEqual({
+      inFlight: 3,
+      api: 2,
+      hand: 1,
+      toMake: 1,
+      approval: 1,
+      agent: 0,
+      failed: 1,
+    });
   });
 });
 

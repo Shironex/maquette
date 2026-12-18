@@ -4,14 +4,20 @@
 //! numbers are easy to reason about.
 
 mod builder;
+mod clip;
 mod humanoid;
+mod packed;
 mod signpost;
 mod skeleton;
 
 use serde_json::{Value, json};
 
 use builder::{Builder, Mesh};
+pub use clip::skeleton_clip;
 pub use humanoid::{HumanoidSpec, Naming, SHOULDER_TAIL_ROWS, SkinFlaw, WeightFormat, humanoid};
+pub use packed::meshopt_packed;
+#[cfg(test)]
+pub(crate) use packed::packed_model;
 pub use signpost::{
     PALE_COLOURS, SIGNPOST_FRONT, SIGNPOST_RIGHT, SIGNPOST_TOP, pale_prop, ref_card, signpost,
 };
@@ -92,17 +98,23 @@ pub fn merged_islands() -> Vec<u8> {
 /// (what an auto rig does to long hair near the hands), otherwise to the
 /// head.
 pub fn character(bug: bool) -> Vec<u8> {
-    build_character(bug, false)
+    build_character(bug, false, true)
+}
+
+/// The clean character with no clips: a rigged model the way a generator
+/// hands it back before its clips are added.
+pub fn character_still() -> Vec<u8> {
+    build_character(false, false, false)
 }
 
 /// The clean character with sleeve ends hanging under each forearm and a
 /// chain hanging 30 cm below each hand, all weighted to the hand bones the
 /// way they should be. Nothing in it is wrong.
 pub fn character_with_cuffs() -> Vec<u8> {
-    build_character(false, true)
+    build_character(false, true, true)
 }
 
-fn build_character(bug: bool, cuffs: bool) -> Vec<u8> {
+fn build_character(bug: bool, cuffs: bool, animated: bool) -> Vec<u8> {
     let joints = skeleton();
     let world = world_positions(&joints);
     let index = |name: &str| -> u16 {
@@ -227,7 +239,7 @@ fn build_character(bug: bool, cuffs: bool) -> Vec<u8> {
         }
         nodes.push(node);
     }
-    let root = json!({
+    let mut root = json!({
         "scene": 0,
         "scenes": [{ "nodes": [0, 1] }],
         "nodes": nodes,
@@ -248,6 +260,9 @@ fn build_character(bug: bool, cuffs: bool) -> Vec<u8> {
         "textures": textures,
         "samplers": [{}],
     });
+    if !animated && let Some(map) = root.as_object_mut() {
+        map.remove("animations");
+    }
     b.finish(root)
 }
 

@@ -36,7 +36,7 @@ pub struct RetextureSource {
 
 /// What the send record says about a model, so a check does not warn
 /// about something that was chosen on purpose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SendNotes {
     pub maps: SentMaps,
     /// Sent with a texture quality above the standard one.
@@ -52,4 +52,7 @@ pub struct SendNotes {
     pub split: bool,
     /// A re-texture, which has no PBR setting either: it always asks for it.
     pub retexture_of: Option<RetextureSource>,
+    /// The clips the send asked for, by the names they get in the model
+    /// (`walk`), so the clips check can name any the model came without.
+    pub clips: Vec<String>,
 }

@@ -2,6 +2,7 @@ import type { ProviderJob, SendOptions, SendRequest } from '@/ipc/client';
 import { useAppStore } from './use-app-store';
 import { promptFor, sameJob, type SendDraft } from './providers';
 import { studioDefaults } from './studio';
+import { studioFromPreset } from './studio-send';
 import type { Panel, ProvidersStore } from './providers-store.types';
 
 export const notify = (status: 'done' | 'failed' | 'info', title: string, detail?: string) =>
@@ -41,6 +42,7 @@ export function draftFrom(
     tripo: structuredClone(tripo),
     meshy: structuredClone(meshy),
     studio: studioDefaults(tripo, variant),
+    tripoStudio: studioFromPreset(tripo, variant),
   };
 }
 
@@ -73,5 +75,6 @@ export function sendRequest(
     prompt: promptFor(draft.service, draft.prompt),
     redoOf: panel.redo?.id ?? null,
     studio: byHandTripo(draft) ? draft.studio : null,
+    tripoStudio: draft.provider === 'tripo-studio' ? draft.tripoStudio : null,
   };
 }

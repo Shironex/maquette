@@ -154,14 +154,14 @@ fn read_skinned(
         for prim in mesh.primitives() {
             let reader = prim.reader(|b| buffers.get(b.index()).and_then(|x| x.as_deref()));
             let (Some(positions), Some(joints), Some(weights)) = (
-                reader.read_positions(),
+                crate::positions::read(&prim, buffers),
                 reader.read_joints(0),
                 reader.read_weights(0),
             ) else {
                 continue;
             };
             out.push(Skinned {
-                positions: positions.collect(),
+                positions,
                 joints: joints.into_u16().collect(),
                 weights: weights.into_f32().collect(),
                 arm: arm.clone(),

@@ -73,7 +73,7 @@ pub const GROUPS: &[ToolGroup] = &[
     group(
         "send",
         "Send to 3D",
-        "Tripo, Meshy and by hand sends, redos, splits, credits, handoffs and downloads",
+        "Tripo, Meshy, Tripo Studio and by hand sends, redos, splits, credits, handoffs and downloads",
     ),
     group(
         "inbox",

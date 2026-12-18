@@ -31,12 +31,41 @@ export const OUTCOME_CHIP: Record<SpendOutcome, { status: Status; label: string 
   cancelled: { status: 'failed', label: 'Cancelled' },
 };
 
-/** The chip for a spend: a By hand send waits for a person, it is not running. */
-export function outcomeChip(spend: Pick<Spend, 'outcome' | 'source'>) {
+/**
+ * True for a Tripo Studio (agent) line. The ledger keeps the service (Tripo)
+ * and the source, not the provider, so the core's summary is what tells it
+ * from a By hand send on the Tripo site.
+ */
+export function isStudioSpend(
+  spend: Pick<Spend, 'source'> & Partial<Pick<Spend, 'summary'>>
+): boolean {
+  return (
+    spend.source === 'subscription' && Boolean(spend.summary?.startsWith('Tripo Studio (agent)'))
+  );
+}
+
+/**
+ * The chip for a spend: a By hand send waits for a person, it is not
+ * running. A Studio send has a line only once its first task exists, so
+ * pending means Studio is working on it.
+ */
+export function outcomeChip(
+  spend: Pick<Spend, 'outcome' | 'source'> & Partial<Pick<Spend, 'summary'>>
+) {
   if (spend.source === 'subscription' && spend.outcome === 'pending') {
-    return { status: 'queued' as const, label: 'Waiting' };
+    return isStudioSpend(spend)
+      ? { status: 'running' as const, label: 'Running' }
+      : { status: 'queued' as const, label: 'Waiting' };
   }
   return OUTCOME_CHIP[spend.outcome];
+}
+
+/** "Tripo", "Tripo Studio": who a spend line was paid to. */
+export function spendProviderLabel(
+  spend: Pick<Spend, 'service' | 'source'> & Partial<Pick<Spend, 'summary'>>
+): string {
+  if (isStudioSpend(spend)) return 'Tripo Studio';
+  return spend.service === 'tripo' ? 'Tripo' : 'Meshy';
 }
 
 /** A send's identity: job ids repeat across projects and once finished jobs are cleared. */

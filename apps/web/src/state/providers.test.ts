@@ -6,6 +6,7 @@ import {
   exportNameOf,
   formatElapsed,
   imagesNote,
+  isActive,
   jobChip,
   jobMeta,
   jobTitle,
@@ -93,6 +94,51 @@ describe('provider jobs', () => {
     expect(sortJobs([done, running]).map(j => j.id)).toEqual(['veil-gate-2', 'veil-gate-1']);
     expect(latestJob([done, running], 'veil-gate')?.id).toBe('veil-gate-1');
     expect(latestJob([done], 'guardian-statues')).toBeUndefined();
+  });
+});
+
+describe('Tripo Studio sends', () => {
+  const studio = (patch: Partial<ProviderJob>) =>
+    job({ provider: 'tripo-studio', cancel: 'agent', estimate: 35, ...patch });
+
+  it('word waiting for an agent and running in Tripo Studio, with the step and its progress', () => {
+    const waiting = studio({ state: 'waiting-for-agent', phase: null, cancel: 'free' });
+    expect(jobChip(waiting)).toEqual({
+      status: 'queued',
+      label: 'Waiting for an agent',
+      icon: 'robot',
+    });
+    expect(jobTitle(waiting)).toBe('Tripo Studio, waiting for an agent');
+    expect(cardState(waiting)).toMatchObject({ label: 'Waiting for an agent' });
+    expect(jobChip(studio({ phase: 'upload', progress: 0 })).label).toBe('Uploading');
+    expect(jobChip(studio({ phase: 'generate', progress: 0.46 })).label).toBe('Generating 46%');
+    expect(jobChip(studio({ phase: 'rig', progress: 0 })).label).toBe('Rigging');
+    expect(jobChip(studio({ phase: 'animate', progress: 0.5 })).label).toBe('Animating 50%');
+    const running = studio({ phase: 'generate', progress: 0.46 });
+    expect(jobTitle(running)).toBe('Running in Tripo Studio, generating');
+    expect(cardState(running)).toMatchObject({
+      progress: 46,
+      progressLabel: 'Running in Tripo Studio, generating',
+    });
+    expect(cardState(studio({ state: 'failed' }))?.label).toBe('Tripo Studio failed');
+  });
+
+  it('count a send waiting for an agent as active, and price it in Studio credits', () => {
+    expect(isActive('waiting-for-agent')).toBe(true);
+    expect(
+      sortJobs([job({ state: 'failed' }), studio({ state: 'waiting-for-agent' })])[0]?.state
+    ).toBe('waiting-for-agent');
+    expect(creditsText(studio({ state: 'waiting-for-agent' }))).toBe('about 35 Studio credits');
+    expect(creditsText(studio({ state: 'inbox', credits: 35 }))).toBe('35 Studio credits');
+    expect(creditsText(studio({ state: 'failed' }))).toBeNull();
+  });
+
+  it('need no key to send, and say how views are sent', () => {
+    expect(sendBlocker('tripo-studio', [], ['a.png'], null)).toBeNull();
+    expect(sendBlocker('tripo-studio', [], [], null)).toBe('Pick at least one image.');
+    expect(imagesNote('tripo-studio', 'tripo', ['a.png', 'b.png'], true, false)).toMatch(
+      /^2 views go to Studio's multiview model, front first/
+    );
   });
 });
 

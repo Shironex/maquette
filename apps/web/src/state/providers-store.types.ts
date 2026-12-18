@@ -11,9 +11,18 @@ import type {
   SendOptions,
   StudioSettings,
   TripoPreset,
+  TripoStudioSettings,
 } from '@/ipc/client';
 import type { JobRef, SendDraft } from './providers';
 import type { BatchDraft } from './batch';
+
+/** What one form edit changes of a batch preset or of one asset's settings. */
+export interface BatchPresetPatch {
+  tripo?: TripoPreset;
+  meshy?: MeshyPreset;
+  studio?: StudioSettings;
+  tripoStudio?: TripoStudioSettings;
+}
 
 export interface Panel {
   project: string;
@@ -95,18 +104,12 @@ export interface ProvidersStore {
   setBatch: (patch: Partial<Pick<BatchDraft, 'provider' | 'service'>>) => void;
   setItemVariant: (asset: string, variant: PresetVariant) => void;
   /** This batch's copy of one preset; the saved presets stay. */
-  setBatchPreset: (
-    variant: PresetVariant,
-    preset: { tripo?: TripoPreset; meshy?: MeshyPreset; studio?: StudioSettings }
-  ) => void;
+  setBatchPreset: (variant: PresetVariant, preset: BatchPresetPatch) => void;
   /**
    * One asset's own settings: `preset` is what the form shows, and only
    * its differences from the batch preset are kept. Null clears them.
    */
-  setItemPreset: (
-    asset: string,
-    preset: { tripo?: TripoPreset; meshy?: MeshyPreset; studio?: StudioSettings } | null
-  ) => void;
+  setItemPreset: (asset: string, preset: BatchPresetPatch | null) => void;
   /** Starts the batch's presets over from the saved ones. */
   resetBatchPresets: () => void;
   /** Takes one image out of an asset's send, a ref warning's Leave out. */

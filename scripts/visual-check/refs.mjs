@@ -63,7 +63,7 @@ export async function refsShots({ open, shot }) {
   const panel = send.getByRole('dialog', { name: 'Send Guardian statues to 3D' });
   await panel
     .getByRole('group', { name: 'Provider' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await panel.getByText('Multi-view', { exact: true }).click();
   await panel.getByText('One view only: the sides and back are guessed').waitFor();
@@ -88,7 +88,7 @@ export async function refsShots({ open, shot }) {
   const sendViews = differs.getByRole('dialog', { name: 'Send Guardian statues to 3D' });
   await sendViews
     .getByRole('group', { name: 'Provider' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await sendViews.getByText('Multi-view', { exact: true }).click();
   const differ = sendViews.getByText('Back looks different from the front', { exact: false });
@@ -112,7 +112,7 @@ export async function refsShots({ open, shot }) {
   await shot(batch, 'refs-batch-warnings');
   await many
     .getByRole('group', { name: 'Provider' })
-    .getByRole('button', { name: 'Tripo' })
+    .getByRole('button', { name: 'Tripo', exact: true })
     .click();
   await many.getByRole('button', { name: /^Send \d+ to Tripo$/ }).click();
   await many.getByText(/with ref warnings\./).waitFor();

@@ -62,7 +62,8 @@ export function useBatchView(draft: BatchDraft) {
   const problem = batchProblem(draft, catalog);
   const blocker = batchBlocker(draft, keys, problem);
   const key = keys.find(k => k.service === draft.provider);
-  const lines = batchLines(draft, catalog);
+  const trisPerModel = useAppStore(s => s.workspace?.config.budgets.trisPerModel);
+  const lines = batchLines(draft, catalog, trisPerModel);
   const [open, setOpen] = useState<readonly string[]>([]);
   const toggle = (asset: string) =>
     setOpen(now => (now.includes(asset) ? now.filter(a => a !== asset) : [...now, asset]));
@@ -93,7 +94,8 @@ export function useBatchWarnings(draft: BatchDraft) {
       asset: i.asset,
       images: i.images,
       multiView:
-        draft.service === 'tripo' ? itemTripo(draft, i).multiView : itemMeshy(draft, i).multiView,
+        draft.provider === 'tripo-studio' ||
+        (draft.service === 'tripo' ? itemTripo(draft, i).multiView : itemMeshy(draft, i).multiView),
     }));
   const lists = useRefWarnings(project, items);
   const split = items.map((i, n) => [i.asset, splitModelNote(lists?.[n] ?? [])] as const);

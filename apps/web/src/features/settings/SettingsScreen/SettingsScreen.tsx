@@ -8,6 +8,7 @@ import { CreditsButton } from '@/features/providers/CreditsButton';
 import { DownloadsWatchFields } from '@/features/providers/DownloadsWatchFields';
 import { KeyFields } from '@/features/providers/KeyFields';
 import { ProviderPresetFields } from '@/features/providers/PresetFields';
+import { StudioProviderNote } from '@/features/providers/StudioProviderNote';
 import { BlenderMissing } from '@/features/toolchain/BlenderMissing';
 import { RecheckButton, ToolList } from '@/features/toolchain/ToolList';
 import { SAVE_STATUS_LABEL, patchSection, type SaveStatus } from '@/state/settings-form';
@@ -98,6 +99,7 @@ export default function SettingsScreen() {
                 className={cn('gap-3 px-4 py-3.5', active === 'providers' && ACTIVE)}
               >
                 <KeyFields />
+                <StudioProviderNote />
                 <div className="h-px bg-line" />
                 <ProviderPresetFields {...props} />
                 <div className="h-px bg-line" />

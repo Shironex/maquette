@@ -20,7 +20,7 @@ pub fn detect(
         .find(|j| j.asset == asset.id && j.version == Some(version));
     if let Some(job) = sent {
         let source = match job.provider {
-            Provider::Tripo => LibrarySource::Tripo,
+            Provider::Tripo | Provider::TripoStudio => LibrarySource::Tripo,
             Provider::Meshy => LibrarySource::Meshy,
             Provider::ByHand => LibrarySource::ByHand,
         };

@@ -1,5 +1,6 @@
-//! What an agent can do after a send: the tools that follow a by hand wait,
-//! and a retry for a failed or stopped send.
+//! What an agent can do after a send: the tools that follow a by hand wait
+//! or a Tripo Studio send waiting for an agent, and a retry for a failed or
+//! stopped send.
 
 use maquette_core::providers::{JobState, Provider, ProviderJob};
 use serde_json::{Value, json};
@@ -39,6 +40,20 @@ pub(in crate::mcp::tools) fn job_next(job: &ProviderJob) -> Option<Vec<Value>> {
                 "attach_download",
                 "Attach a download list_handoffs found to this asset (give arrival).",
                 asset(),
+            ),
+        ]);
+    }
+    if job.provider == Provider::TripoStudio && job.state == JobState::WaitingForAgent {
+        return Some(vec![
+            step_with(
+                "list_studio_jobs",
+                "An agent with the Tripo Studio MCP runs it; see the Studio sends waiting.",
+                project(),
+            ),
+            step_with(
+                "claim_studio_job",
+                "With the Tripo Studio MCP connected, claim it and make the calls it hands back.",
+                json!({ "project": job.project, "id": job.id }),
             ),
         ]);
     }

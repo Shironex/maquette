@@ -20,6 +20,8 @@ export interface SendCounts {
   toMake: number;
   /** Paid sends waiting for your approval in the app. */
   approval: number;
+  /** Tripo Studio sends waiting for an agent to take them. */
+  agent: number;
   /** Sends that failed and are still listed. */
   failed: number;
 }
@@ -33,6 +35,7 @@ export function sendCounts(jobs: readonly ProviderJob[]): SendCounts {
     hand,
     toMake: waitingByHand(jobs).length,
     approval: active.filter(j => j.state === 'approval').length,
+    agent: active.filter(j => j.state === 'waiting-for-agent').length,
     failed: jobs.filter(j => j.state === 'failed').length,
   };
 }
@@ -60,6 +63,7 @@ export function sendsSummary(counts: SendCounts): string {
   const waits = [
     counts.toMake > 0 ? `${counts.toMake} to make by hand` : null,
     counts.approval > 0 ? `${counts.approval} waiting for approval` : null,
+    counts.agent > 0 ? `${counts.agent} waiting for an agent` : null,
   ].filter(Boolean);
   const failed = counts.failed > 0 ? `${counts.failed} failed, not counted as in flight` : null;
   if (counts.inFlight === 0) return failed ? `No sends in flight. ${failed}` : 'No sends in flight';

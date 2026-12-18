@@ -10,6 +10,7 @@ import type {
 import { handoffCard } from './handoff-card';
 import type { JobPartial } from './job-factory';
 import { redoJobs } from './redo-fixtures';
+import { STUDIO_ASSET_STATUS, studioJobs } from './studio-fixtures';
 import { VEIL_GATE_OBJECTS, objectRef } from './lab-fixtures';
 
 /** The batch the `?handoff=batch` fixture wrote, and how far each object got. */
@@ -43,7 +44,7 @@ interface SeedContext {
   agentsActive: boolean;
   agentsBatch: boolean;
   handoff: string | null;
-  /** `redo`: the sends behind two inbox models, for Redo. */
+  /** `redo`: the sends behind two inbox models, for Redo. `studio`: a Tripo Studio send in every state. */
   inbox?: string | null;
   handoffDir: (job: Pick<ProviderJob, 'project' | 'id'>) => string;
   project: (id: string) => ProjectManifest;
@@ -169,6 +170,7 @@ export function seedProviders({
       );
   }
   if (inbox === 'redo') jobs.push(...redoJobs(base, config, now));
+  if (inbox === 'studio') jobs.push(...studioJobs(base, config, now));
   if (handoff === 'batch') {
     const written = now - 52 * 60_000;
     VEIL_GATE_OBJECTS.forEach((o, i) => {
@@ -206,6 +208,11 @@ export function seedProviders({
     'veil-gate': ['tripo', 'running'],
     'guardian-statues': ['tripo', 'queued'],
     'rune-obelisk': ['tripo', agentsActive ? 'queued' : 'failed'],
+    ...(inbox === 'studio'
+      ? Object.fromEntries(
+          Object.entries(STUDIO_ASSET_STATUS).map(([id, state]) => [id, ['tripo', state]])
+        )
+      : {}),
   };
   const p = project('frostveil');
   const at = new Date(now - 52 * 60_000).toISOString();

@@ -55,6 +55,11 @@ export async function openMockWorkspace(
   return handle;
 }
 
+/** The configured workspace with a Tripo Studio send in every state (`?inbox=studio`). */
+export function openMockStudio() {
+  return openMockWorkspace('configured', undefined, undefined, 'studio');
+}
+
 /** The configured workspace with Frostveil's style board (`?style=board`). */
 export function openMockStyle() {
   return openMockWorkspace(

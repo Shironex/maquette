@@ -38,7 +38,7 @@
 mod arm_weights;
 mod base_color;
 mod bones;
-mod container;
+pub(crate) mod container;
 mod findings;
 mod fingers;
 mod meta;

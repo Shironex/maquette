@@ -49,8 +49,8 @@ export const MOCK_TOOL_GROUPS: McpToolGroup[] = [
   row(
     'send',
     'Send to 3D',
-    15,
-    'Tripo, Meshy and by hand sends, redos, splits, credits, handoffs and downloads'
+    20,
+    'Tripo, Meshy, Tripo Studio and by hand sends, redos, splits, credits, handoffs and downloads'
   ),
   row('inbox', 'Inbox', 6, 'Models waiting to be accepted: checks, accept, discard and restore'),
   row(

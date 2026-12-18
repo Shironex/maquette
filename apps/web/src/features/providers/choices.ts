@@ -5,6 +5,7 @@ import type { SendDraft } from '@/state/providers';
 export const PROVIDERS: { value: Provider; label: string }[] = [
   { value: 'tripo', label: 'Tripo' },
   { value: 'meshy', label: 'Meshy' },
+  { value: 'tripo-studio', label: 'Tripo Studio (agent)' },
   { value: 'by-hand', label: 'By hand' },
 ];
 

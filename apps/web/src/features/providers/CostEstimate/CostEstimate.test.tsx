@@ -9,6 +9,11 @@ describe('the cost estimate', () => {
     expect(screen.getByRole('button', { name: 'About this estimate' })).toBeInTheDocument();
   });
 
+  it('says a Studio estimate comes out of the subscription', () => {
+    render(<CostEstimate credits={35} studio />);
+    expect(screen.getByText('About 35 credits, Studio subscription')).toBeInTheDocument();
+  });
+
   it('shows nothing for a send that spends nothing', () => {
     const { container } = render(<CostEstimate credits={null} />);
     expect(container).toBeEmptyDOMElement();

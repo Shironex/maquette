@@ -27,7 +27,8 @@ const SOURCES = (['api', 'subscription'] as const).map(value => ({
 
 const EMPTY: Record<SpendSource, string> = {
   api: 'Sends to Tripo and Meshy land here with what they cost.',
-  subscription: 'By hand sends land here with what the site charges your plan, about.',
+  subscription:
+    'By hand and Tripo Studio sends land here with what the site charges your plan, about.',
 };
 
 export default function CreditsSheet() {
@@ -201,8 +202,9 @@ export default function CreditsSheet() {
           )}
           {filter.source === 'subscription' ? (
             <p className="text-meta text-fg-mute">
-              Subscription credits are estimates from the table in Maquette, paid from your plan on
-              the Tripo or Meshy site, never from the API balance above.
+              Subscription credits are estimates from the table in Maquette (a Tripo Studio send
+              takes the figure its agent reports once it has one), paid from your plan on the Tripo
+              or Meshy site, never from the API balance above.
             </p>
           ) : totals.estimated > 0 ? (
             <p className="text-meta text-fg-mute">

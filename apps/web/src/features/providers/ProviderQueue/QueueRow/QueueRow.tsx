@@ -3,6 +3,7 @@ import type { ProviderJob } from '@/ipc/client';
 import { isActive, jobChip, jobMeta, jobTitle, percent } from '@/state/providers';
 import { KIND_ICON } from '@/state/thumbs';
 import { CANCEL_HINT, CANCEL_LABEL } from './cancelLabel';
+import { StudioSteps } from './StudioSteps';
 import { useQueueRow } from './QueueRow.hooks';
 
 export interface QueueRowProps {
@@ -35,6 +36,9 @@ export default function QueueRow({ job, now }: QueueRowProps) {
           {jobMeta(job, now)}
         </div>
         {job.state === 'running' ? <ProgressBar value={percent(job)} className="mt-0.5" /> : null}
+        {job.provider === 'tripo-studio' && job.agent ? (
+          <StudioSteps agent={job.agent} now={now} shown={percent(job)} />
+        ) : null}
         {job.provider === 'tripo' && job.state === 'running' ? (
           <p className="text-meta text-fg-mute">
             Tripo cannot cancel a sent task, so this one finishes and lands in the Inbox.

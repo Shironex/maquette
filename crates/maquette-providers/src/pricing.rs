@@ -77,7 +77,9 @@ pub fn meshy_credits(preset: &MeshyPreset, variant: PresetVariant) -> f64 {
     credits
 }
 
-/// The expected credits for a send, or `None` for By hand.
+/// The expected credits for a send, or `None` for By hand. A Tripo Studio
+/// send here is priced on the settings its Tripo preset maps to, in Studio
+/// credits (see [`crate::studio::credits`]).
 pub fn estimate(
     provider: Provider,
     variant: PresetVariant,
@@ -88,6 +90,9 @@ pub fn estimate(
         Provider::Tripo => tripo.map(|t| tripo_credits(t, variant)),
         Provider::Meshy => meshy.map(|m| meshy_credits(m, variant)),
         Provider::ByHand => None,
+        Provider::TripoStudio => {
+            tripo.map(|t| crate::studio::TripoStudioSettings::from_preset(t, variant).credits())
+        }
     }
 }
 
@@ -99,6 +104,13 @@ impl ProviderJob {
         }
         if let Some(split) = &self.split {
             return super::split::credits(split.tripo.as_ref(), split.meshy.as_ref());
+        }
+        if let Some(studio) = self
+            .tripo_studio
+            .as_ref()
+            .filter(|_| self.provider == Provider::TripoStudio)
+        {
+            return Some(studio.credits());
         }
         estimate(
             self.provider,

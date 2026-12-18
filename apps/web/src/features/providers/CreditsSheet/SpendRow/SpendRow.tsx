@@ -1,9 +1,8 @@
 import { StatusChip, type WindowItemProps } from '@maquette/ui';
 import type { Spend } from '@/ipc/client';
 import { formatAgo } from '@/lib/format';
-import { formatCredits, outcomeChip } from '@/state/credits';
+import { formatCredits, outcomeChip, spendProviderLabel } from '@/state/credits';
 import { decisionText, decisionTitle } from '@/state/decisions';
-import { SERVICE_LABEL } from '@/state/providers';
 
 export interface SpendRowProps {
   spend: Spend;
@@ -43,7 +42,7 @@ export default function SpendRow({ spend, now, project, position }: SpendRowProp
         </span>
         <span className="truncate text-meta text-fg-mute">
           {project ? `${project} · ` : ''}
-          {SERVICE_LABEL[spend.service]}
+          {spendProviderLabel(spend)}
           {spend.viaAgent ? ' · by an agent' : ''}
         </span>
         {spend.decision ? (

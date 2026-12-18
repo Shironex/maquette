@@ -4,7 +4,14 @@
  */
 import { create } from 'zustand';
 import { commands, errorMessage } from '@/ipc/client';
-import { PROVIDER_LABEL, SERVICE_LABEL, jobKey, sameJob } from './providers';
+import {
+  PROVIDER_LABEL,
+  SERVICE_LABEL,
+  STUDIO_WAIT_NOTE,
+  jobKey,
+  sameJob,
+  settingsService,
+} from './providers';
 import { initialMatches } from './batch';
 import { createBatchSlice } from './create-batch-slice';
 import { createRedoSlice } from './create-redo-slice';
@@ -109,9 +116,16 @@ export const useProvidersStore = create<ProvidersStore>((set, get, api) => ({
     // A new variant starts from that variant's saved preset.
     if (patch.variant && patch.variant !== panel.draft.variant && panel.options) {
       const fresh = draftFrom({ ...panel.options, variant: patch.variant }, draft.provider);
-      draft = { ...draft, tripo: fresh.tripo, meshy: fresh.meshy, studio: fresh.studio };
+      draft = {
+        ...draft,
+        tripo: fresh.tripo,
+        meshy: fresh.meshy,
+        studio: fresh.studio,
+        tripoStudio: fresh.tripoStudio,
+      };
     }
-    if (patch.provider && patch.provider !== 'by-hand') draft.service = patch.provider;
+    if (patch.provider && patch.provider !== 'by-hand')
+      draft.service = settingsService(patch.provider);
     set({ panel: { ...panel, draft } });
   },
 
@@ -125,7 +139,13 @@ export const useProvidersStore = create<ProvidersStore>((set, get, api) => ({
     set({
       panel: {
         ...panel,
-        draft: { ...panel.draft, tripo: fresh.tripo, meshy: fresh.meshy, studio: fresh.studio },
+        draft: {
+          ...panel.draft,
+          tripo: fresh.tripo,
+          meshy: fresh.meshy,
+          studio: fresh.studio,
+          tripoStudio: fresh.tripoStudio,
+        },
       },
     });
   },
@@ -144,10 +164,14 @@ export const useProvidersStore = create<ProvidersStore>((set, get, api) => ({
         set({ panel: null });
         notify(
           'done',
-          `${job.assetName} is on its way to ${PROVIDER_LABEL[job.provider]}`,
+          job.provider === 'tripo-studio'
+            ? `${job.assetName} is waiting for an agent`
+            : `${job.assetName} is on its way to ${PROVIDER_LABEL[job.provider]}`,
           job.redoOf
             ? 'Follow it in Sends. The earlier model stays in the Inbox, so you can compare both and accept one.'
-            : 'Follow it in Sends. The model lands in the Inbox when it is done.'
+            : job.provider === 'tripo-studio'
+              ? STUDIO_WAIT_NOTE
+              : 'Follow it in Sends. The model lands in the Inbox when it is done.'
         );
       }
     } catch (error) {

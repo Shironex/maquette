@@ -3,7 +3,14 @@
  * series table and Meshy's pricing page. Mirrors
  * crates/maquette-core/src/providers/pricing.rs.
  */
-import type { MeshyPreset, PresetVariant, Provider, ProviderId, TripoPreset } from '../client';
+import type {
+  MeshyPreset,
+  PresetVariant,
+  Provider,
+  ProviderId,
+  TripoPreset,
+  TripoStudioSettings,
+} from '../client';
 
 export function tripoCredits(preset: TripoPreset, variant: PresetVariant): number {
   const legacy = preset.model.startsWith('v2');
@@ -60,13 +67,32 @@ export function webCost(
     : { credits: 20, what: 'mesh only' };
 }
 
+/**
+ * What a Tripo Studio send costs, from Tripo's reference table. Mirrors
+ * crates/maquette-providers/src/studio/credits.rs.
+ */
+export function studioCredits(settings: TripoStudioSettings): number {
+  const hd = settings.model.startsWith('v');
+  let credits = hd ? 15 : settings.model.startsWith('Nexus-v1') ? 35 : 100;
+  if (settings.texture) {
+    credits += { standard: 10, detailed: 20, extreme: 30 }[settings.textureQuality];
+    if (settings.pbr) credits += 5;
+  }
+  if (hd && settings.quad) credits += 5;
+  if (settings.model === 'v3.1-20260211' && settings.geometryQuality === 'detailed') credits += 15;
+  if (settings.rig) credits += 20;
+  return credits;
+}
+
 /** What a send should cost; null for By hand. */
 export function estimate(
   provider: Provider,
   variant: PresetVariant,
   tripo: TripoPreset | null,
-  meshy: MeshyPreset | null
+  meshy: MeshyPreset | null,
+  studio: TripoStudioSettings | null = null
 ): number | null {
+  if (provider === 'tripo-studio') return studio ? studioCredits(studio) : null;
   if (provider === 'tripo' && tripo) return tripoCredits(tripo, variant);
   if (provider === 'meshy' && meshy) return meshyCredits(meshy, variant);
   return null;

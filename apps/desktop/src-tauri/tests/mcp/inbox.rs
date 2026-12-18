@@ -101,6 +101,7 @@ async fn the_inbox_tools_agree_on_the_checks_and_a_discard_moves_a_model_aside()
                 prompt: None,
                 redo_of: None,
                 studio: None,
+                tripo_studio: None,
             },
             false,
             false,

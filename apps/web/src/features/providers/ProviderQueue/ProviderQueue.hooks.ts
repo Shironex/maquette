@@ -10,5 +10,6 @@ export function useQueueJobs() {
   const now = useNow(1_000);
   const sorted = sortJobs(jobs);
   const finished = jobs.some(j => !isActive(j.state) && j.state !== 'inbox');
-  return { sorted, finished, clear, now, project };
+  const agentWaiting = jobs.some(j => j.state === 'waiting-for-agent');
+  return { sorted, finished, clear, now, project, agentWaiting };
 }

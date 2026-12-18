@@ -269,7 +269,13 @@ impl Handoff<'_> {
         if let Some(prompt) = prompt {
             rows.push(row("Texture prompt", prompt));
         }
-        let cost = web_cost(self.service, self.tripo, self.meshy);
+        let cost = web_cost(
+            self.service,
+            self.variant,
+            self.tripo,
+            self.meshy,
+            self.studio,
+        );
         let names = view_names(self.images, self.views);
         let used = if mode == "Image to 3D" {
             1
@@ -284,8 +290,8 @@ impl Handoff<'_> {
             images: names.into_iter().take(used).collect(),
             return_name: format!("{export_name}.glb"),
             export_name,
-            credits: cost.map(|c| c.credits),
-            credits_note: cost.map(|c| c.what.to_string()),
+            credits: cost.as_ref().map(|c| c.credits),
+            credits_note: cost.map(|c| c.what),
             prompt: prompt.map(str::to_string),
         }
     }

@@ -10,11 +10,13 @@ import {
   type SendDraft,
 } from '@/state/providers';
 import { sentView, warningsLine } from '@/state/refs';
+import { AgentHint } from '../../AgentHint';
 import { CostEstimate } from '../../CostEstimate';
 import { MeshyPresetFields, TripoPresetFields } from '../../PresetFields';
 import { PromptField } from '../../PromptField';
 import { SectionTitle } from '../../SectionTitle';
 import { StudioFields } from '../../StudioFields';
+import { StudioSettingsFields } from '../../StudioSettingsFields';
 import { PROVIDERS, SERVICES, VARIANTS } from '../../choices';
 import { EarlierSends } from './EarlierSends';
 import { ImageChoice } from './ImageChoice';
@@ -44,6 +46,7 @@ export default function SendForm({ options, draft }: SendFormProps) {
     label,
     redo,
     studio,
+    agent,
   } = useSendForm(options, draft);
   const estimate = useSendEstimate(options, draft);
   const { warnings, note, fix } = useSendWarnings(options, draft, multiView);
@@ -105,6 +108,14 @@ export default function SendForm({ options, draft }: SendFormProps) {
                   onChange={next => setDraft({ studio: next })}
                 />
               ) : null}
+            </div>
+          ) : agent ? (
+            <div className="flex flex-col gap-1.5 rounded-card border border-line bg-raised px-3 py-2.5">
+              <p className="text-meta text-fg-dim">
+                Paid from your Tripo Studio subscription, not the API balance. Maquette keeps the
+                queue, the credits and the checks.
+              </p>
+              <AgentHint />
             </div>
           ) : key?.saved ? (
             <p className="flex items-start gap-2 text-meta text-fg-mute">
@@ -179,7 +190,14 @@ export default function SendForm({ options, draft }: SendFormProps) {
               onChange={variant => setDraft({ variant })}
             />
           </div>
-          {service === 'tripo' ? (
+          {agent ? (
+            <StudioSettingsFields
+              compact
+              value={draft.tripoStudio}
+              variant={draft.variant}
+              onChange={tripoStudio => setDraft({ tripoStudio })}
+            />
+          ) : service === 'tripo' ? (
             <TripoPresetFields
               compact
               preset={draft.tripo}
@@ -215,7 +233,7 @@ export default function SendForm({ options, draft }: SendFormProps) {
           {blocker ?? summary}
         </p>
         <div className="flex items-center justify-end gap-2">
-          <CostEstimate credits={estimate} />
+          <CostEstimate credits={estimate} studio={agent} />
           {warnings.length > 0 ? (
             <span className="inline-flex items-center gap-1 text-meta text-amber">
               <Icon name="warning" size={12} /> {warningsLine(warnings.length)}
@@ -227,14 +245,16 @@ export default function SendForm({ options, draft }: SendFormProps) {
           </Button>
           <Button
             variant="primary"
-            icon={draft.provider === 'by-hand' ? 'folder' : 'cube'}
+            icon={draft.provider === 'by-hand' ? 'folder' : agent ? 'robot' : 'cube'}
             loading={sending}
             disabled={Boolean(blocker) || sending}
             disabledReason={blocker ?? undefined}
             tooltip={
               draft.provider === 'by-hand'
                 ? "Writes a folder with the images and settings to use on the provider's site; no credits are spent"
-                : 'Sends the images to the provider; this spends the credits estimated here'
+                : agent
+                  ? 'Queues this send for an agent with the Tripo Studio MCP; it spends Studio subscription credits, about the estimate shown here'
+                  : 'Sends the images to the provider; this spends the credits estimated here'
             }
             onClick={() => void send()}
           >

@@ -12,12 +12,14 @@ pub use crate::assets::short_count;
 use crate::game::FolderBudget;
 use crate::prepare::Fixup;
 
+mod clips;
 mod shape;
 mod vrm;
 mod walk;
 // What a send asked for is shared with the provider sends, so it lives in
 // the base crate; this keeps the old path.
 use crate::workspace::{TextureSize, WorkspaceConfig};
+use clips::clips_check;
 pub use maquette_base::send_notes::{RetextureSource, SendNotes, SentMaps, SentTo};
 use shape::{merged_check, retexture_check, shape_checks};
 use vrm::vrm_check;
@@ -88,7 +90,7 @@ fn folder_label(folder: &FolderBudget) -> String {
 }
 
 /// What to do about missing maps, in the words of where the model came from.
-fn pbr_advice(notes: SendNotes) -> String {
+fn pbr_advice(notes: &SendNotes) -> String {
     let provider = match notes.sent_to {
         SentTo::Nobody => return "Turn on PBR where you make the next model.".to_string(),
         SentTo::Tripo => "Tripo",
@@ -316,7 +318,7 @@ pub fn run(
             "pbr",
             CheckStatus::Warning,
             "PBR maps missing",
-            format!("No {} map. {}", missing.join(", "), pbr_advice(notes)),
+            format!("No {} map. {}", missing.join(", "), pbr_advice(&notes)),
         ));
     }
 
@@ -380,27 +382,7 @@ pub fn run(
 
     out.extend(shape_checks(report, kind));
 
-    if report.animations.is_empty() {
-        if kind == AssetKind::Character && report.rig != RigKind::None {
-            out.push(check(
-                "animations",
-                CheckStatus::Warning,
-                "No animation clips yet",
-                "The rig is ready. Add clips in Blender after Accept.".to_string(),
-            ));
-        }
-    } else {
-        out.push(check(
-            "animations",
-            CheckStatus::Pass,
-            plural(
-                u32::try_from(report.animations.len()).unwrap_or(u32::MAX),
-                "animation",
-                "animations",
-            ),
-            report.animations.join(", "),
-        ));
-    }
+    out.extend(clips_check(report, kind, &notes.clips));
     out.extend(walk_check(report));
     out
 }

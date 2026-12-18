@@ -29,7 +29,7 @@ describe('the tool group rows', () => {
     const avatar = await screen.findByRole('switch', { name: 'Avatar and rig tools' });
     expect(avatar).toBeChecked();
     expect(screen.getAllByRole('switch')).toHaveLength(MOCK_TOOL_GROUPS.length);
-    expect(screen.getByText('158 of 158 tools offered')).toBeInTheDocument();
+    expect(screen.getByText('163 of 163 tools offered')).toBeInTheDocument();
     expect(screen.getByText('VRM avatars and the rig doctor')).toBeInTheDocument();
     expect(screen.getByText(/keeps its list until it reconnects/)).toBeInTheDocument();
   });
@@ -43,7 +43,7 @@ describe('the tool group rows', () => {
     expect(onChange).toHaveBeenLastCalledWith(withGroup(config, 'avatar-rig', false));
     expect(onChange.mock.lastCall?.[0].agents.rules.toolGroupsOff).toEqual(['game', 'avatar-rig']);
     expect(screen.getByRole('switch', { name: 'Game projects tools' })).not.toBeChecked();
-    expect(screen.getByText('154 of 158 tools offered')).toBeInTheDocument();
+    expect(screen.getByText('159 of 163 tools offered')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('switch', { name: 'Game projects tools' }));
     expect(onChange.mock.lastCall?.[0].agents.rules.toolGroupsOff).toEqual([]);
   });
@@ -71,8 +71,8 @@ describe('the tool group rows', () => {
 
   it('count the offered tools from the groups that are on', () => {
     expect(offeredCount(MOCK_TOOL_GROUPS, ['avatar-rig', 'start'])).toEqual({
-      offered: 151,
-      total: 158,
+      offered: 156,
+      total: 163,
     });
   });
 });

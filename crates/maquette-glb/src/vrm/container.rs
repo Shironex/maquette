@@ -5,13 +5,13 @@ use serde_json::{Value, json};
 
 use maquette_base::error::{CoreError, CoreResult};
 
-pub(super) fn invalid(message: impl Into<String>) -> CoreError {
+pub(crate) fn invalid(message: impl Into<String>) -> CoreError {
     CoreError::Invalid(message.into())
 }
 
 /// The JSON and BIN chunks of a GLB. A GLB without a BIN chunk gives an
 /// empty one.
-pub(super) fn split(bytes: &[u8]) -> CoreResult<(Value, Vec<u8>)> {
+pub(crate) fn split(bytes: &[u8]) -> CoreResult<(Value, Vec<u8>)> {
     let word = |at: usize| -> Option<usize> {
         let b: [u8; 4] = bytes.get(at..at + 4)?.try_into().ok()?;
         usize::try_from(u32::from_le_bytes(b)).ok()
@@ -39,7 +39,7 @@ pub(super) fn split(bytes: &[u8]) -> CoreResult<(Value, Vec<u8>)> {
 
 /// A GLB from its JSON and BIN chunks, each padded to four bytes as the
 /// container asks: the JSON with spaces, the BIN with zeros.
-pub(super) fn join(json: &Value, mut bin: Vec<u8>) -> CoreResult<Vec<u8>> {
+pub(crate) fn join(json: &Value, mut bin: Vec<u8>) -> CoreResult<Vec<u8>> {
     let mut text = serde_json::to_vec(json).map_err(|e| invalid(e.to_string()))?;
     while !text.len().is_multiple_of(4) {
         text.push(b' ');
@@ -71,7 +71,7 @@ pub(super) fn join(json: &Value, mut bin: Vec<u8>) -> CoreResult<Vec<u8>> {
 
 /// Appends `item` to the array at `key`, making it when missing, and
 /// returns its index.
-pub(super) fn push(json: &mut Value, key: &str, item: Value) -> usize {
+pub(crate) fn push(json: &mut Value, key: &str, item: Value) -> usize {
     if !json.get(key).is_some_and(Value::is_array) {
         json[key] = json!([]);
     }
@@ -123,11 +123,11 @@ pub(super) fn snap_scales(json: &mut Value, noise: f64) -> usize {
 
 /// Appends `bytes` to the BIN chunk as a new buffer view on buffer 0, four
 /// byte aligned, and returns the view's index.
-pub(super) fn append_view(json: &mut Value, bin: &mut Vec<u8>, bytes: &[u8]) -> CoreResult<usize> {
+pub(crate) fn append_view(json: &mut Value, bin: &mut Vec<u8>, bytes: &[u8]) -> CoreResult<usize> {
     let first = json.get("buffers").and_then(|b| b.get(0)).cloned();
     if first.as_ref().is_some_and(|b| b.get("uri").is_some()) {
         return Err(invalid(
-            "The model's first buffer is an outside file, so the thumbnail has nowhere to go.",
+            "The model's first buffer is an outside file, so nothing can be added to it.",
         ));
     }
     while !bin.len().is_multiple_of(4) {

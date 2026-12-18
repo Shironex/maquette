@@ -10,6 +10,7 @@ use crate::handoff::HandoffCard;
 use crate::handoff::options::{StudioRig, StudioSettings};
 use crate::presets::{MeshyPreset, PresetVariant, ProviderId, TripoPreset, TripoRigSpec};
 use crate::split::{MeshySplit, SplitAfter, TripoSplit};
+use crate::studio::{AgentRun, StudioStep, TripoStudioSettings};
 use maquette_model::project::ProjectManifest;
 // How a model gets made and the link to its send are shared with the inbox,
 // so they live in the sends module; this keeps the old paths.
@@ -24,6 +25,9 @@ pub enum JobState {
     Running,
     /// By hand: waiting for your model.
     Waiting,
+    /// Tripo Studio: waiting for an agent to claim it. Once claimed it is
+    /// Running, with the step in its phase.
+    WaitingForAgent,
     /// The GLB is in the inbox, linked to the asset.
     Inbox,
     Accepted,
@@ -35,7 +39,7 @@ impl JobState {
     pub fn is_active(self) -> bool {
         matches!(
             self,
-            Self::Approval | Self::Queued | Self::Running | Self::Waiting
+            Self::Approval | Self::Queued | Self::Running | Self::Waiting | Self::WaitingForAgent
         )
     }
 }
@@ -66,6 +70,9 @@ pub enum CancelMode {
     Provider,
     /// By hand: stop waiting.
     StopWaiting,
+    /// Tripo Studio: the agent running it is told on its next report and
+    /// cancels its Studio task; a task Studio already finished is spent.
+    Agent,
     /// Too late: Tripo has no cancel, or the job is over.
     None,
 }
@@ -140,6 +147,13 @@ pub struct ProviderJob {
     /// to the provider and nothing was spent.
     #[serde(default)]
     pub denied: bool,
+    /// Tripo Studio only: what the agent asks the Studio MCP for.
+    #[serde(default)]
+    pub tripo_studio: Option<TripoStudioSettings>,
+    /// Tripo Studio only: who holds it and the Studio tasks reported so
+    /// far. Filled from the saved chain when the job is read.
+    #[serde(default)]
+    pub agent: Option<AgentRun>,
 }
 
 impl ProviderJob {
@@ -225,6 +239,33 @@ impl ProviderJob {
                 }
                 if m.rig {
                     parts.push("rig".to_string());
+                }
+            }
+            (Provider::TripoStudio, _, _) => {
+                parts.push("Tripo Studio (agent)".to_string());
+                if let Some(studio) = &self.tripo_studio {
+                    parts.push(studio.model.label().to_string());
+                }
+                parts.push(if self.images.len() >= 2 {
+                    format!("{images} as multi-view")
+                } else {
+                    images
+                });
+                if let Some(studio) = &self.tripo_studio {
+                    if studio.face_limit > 0 {
+                        parts.push(format!(
+                            "{} faces",
+                            crate::presets::group(studio.face_limit)
+                        ));
+                    }
+                    if studio.rig.is_some() {
+                        parts.push("rig".to_string());
+                    }
+                    match studio.animations().len() {
+                        0 => {}
+                        1 => parts.push("1 animation".to_string()),
+                        n => parts.push(format!("{n} animations")),
+                    }
                 }
             }
             (Provider::ByHand, Some(_), _) if self.service == ProviderId::Tripo => {
@@ -357,11 +398,62 @@ pub(super) struct Chain {
     /// Cancelled on the provider before its model task was charged, so the
     /// credits come back.
     pub(super) refunded: bool,
+    /// Tripo Studio: the agent's claim and the tasks it reported. Left out
+    /// of the file for every other send, so older records save as read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) studio: Option<StudioChain>,
+}
+
+/// The agent side of a Tripo Studio job. `model_task` above holds the model
+/// step's task id too, so the ledger and Cancel read it as for any send.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct StudioChain {
+    /// Random, made when the send was created and kept with it: the
+    /// idempotency keys are made from it, so they stay the same across a
+    /// restart, a claim again and a takeover, and no other send, even of a
+    /// job id used before, shares them. Empty only on a record from before
+    /// it; the first claim fills it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(super) nonce: String,
+    /// The token the agent that holds the job passes back; `None` while no
+    /// agent holds it.
+    pub(super) claim: Option<String>,
+    pub(super) claimed_at_ms: Option<f64>,
+    /// The holder's last claim, report or delivery.
+    pub(super) seen_ms: Option<f64>,
+    pub(super) steps: Vec<StudioStep>,
+}
+
+impl StudioChain {
+    /// A chain for a send just created, with its nonce.
+    pub(super) fn new() -> Self {
+        Self {
+            nonce: crate::studio::keys::new_nonce(),
+            ..Self::default()
+        }
+    }
+
+    /// True once an agent has claimed the send or reported a task: before
+    /// that the chain holds only the nonce, and the job has no run to show.
+    pub(super) fn started(&self) -> bool {
+        self.claimed_at_ms.is_some() || self.claim.is_some() || !self.steps.is_empty()
+    }
+
+    pub(super) fn run(&self) -> AgentRun {
+        AgentRun {
+            claimed: self.claim.is_some(),
+            claimed_at_ms: self.claimed_at_ms,
+            last_report_ms: self.seen_ms,
+            steps: self.steps.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Stored {
+    #[serde(serialize_with = "saved_job")]
     pub(super) job: ProviderJob,
     #[serde(default)]
     pub(super) chain: Chain,
@@ -371,12 +463,33 @@ pub(super) struct Stored {
     pub(super) scope: IdScope,
 }
 
+/// A job as `providers.json` keeps it: without the Tripo Studio fields
+/// when they are empty, so a record from before them is written back as it
+/// was read, and without the agent's run, which the chain holds.
+fn saved_job<S: serde::Serializer>(job: &ProviderJob, out: S) -> Result<S::Ok, S::Error> {
+    let mut value = serde_json::to_value(job).map_err(serde::ser::Error::custom)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("agent");
+        if fields
+            .get("tripoStudio")
+            .is_some_and(serde_json::Value::is_null)
+        {
+            fields.remove("tripoStudio");
+        }
+    }
+    value.serialize(out)
+}
+
 impl Stored {
     /// A job sent now: numbered in its project.
     pub(super) fn new(job: ProviderJob) -> Self {
+        let mut chain = Chain::default();
+        if job.provider == Provider::TripoStudio {
+            chain.studio = Some(StudioChain::new());
+        }
         Self {
             job,
-            chain: Chain::default(),
+            chain,
             scope: IdScope::Project,
         }
     }
