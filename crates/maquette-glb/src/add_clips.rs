@@ -240,6 +240,9 @@ fn add_one(
     }
     // Copy each sampler once, and each accessor once (samplers share times).
     let mut copied: HashMap<usize, usize> = HashMap::new();
+    // Exporters also point several accessor objects at one range (each
+    // sampler its own time accessor): the same elements are copied once.
+    let mut by_content: HashMap<(String, Vec<u8>), usize> = HashMap::new();
     // Accessors may share one view, so what is copied is capped at the
     // clip's own data: a file cannot make the copies add up to more.
     let mut appended = 0usize;
@@ -260,15 +263,26 @@ fn add_one(
                 return Ok(*done);
             }
             let (accessor, bytes) = read_accessor(&cjson, &cbin, index)?;
+            let mut shape = accessor.clone();
+            if let Some(map) = shape.as_object_mut() {
+                map.remove("bufferView");
+            }
+            let content = (shape.to_string(), bytes);
+            if let Some(done) = by_content.get(&content) {
+                copied.insert(index, *done);
+                return Ok(*done);
+            }
+            let bytes = &content.1;
             appended = appended.saturating_add(bytes.len());
             if appended > cbin.len() {
                 return Err("its key data reads the same bytes more than once".to_string());
             }
-            let view = append_view(json, bin, &bytes).map_err(|e| e.to_string())?;
+            let view = append_view(json, bin, bytes).map_err(|e| e.to_string())?;
             let mut accessor = accessor;
             accessor["bufferView"] = json!(view);
             let at = push(json, "accessors", accessor);
             copied.insert(index, at);
+            by_content.insert(content, at);
             Ok(at)
         };
         let input = copy_accessor("input")?;

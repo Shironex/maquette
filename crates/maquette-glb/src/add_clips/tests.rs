@@ -240,3 +240,46 @@ fn a_clip_file_over_the_clip_limit_is_refused_with_a_reason() {
         "it is over 64 MB, more than a skeleton only clip needs"
     );
 }
+
+#[test]
+fn samplers_with_their_own_accessor_over_one_time_range_are_added_once() {
+    let model = character_still();
+    let shared = edited(&skeleton_clip("walk", "mixamorig:"), |j| {
+        // The second sampler reads the same times through a second
+        // accessor object, the way some exporters write them.
+        let times = j["animations"][0]["samplers"][0]["input"]
+            .as_u64()
+            .expect("input");
+        let twin = j["accessors"][usize::try_from(times).expect("index")].clone();
+        let accessors = j["accessors"].as_array_mut().expect("accessors");
+        accessors.push(twin);
+        let at = accessors.len() - 1;
+        j["animations"][0]["samplers"][1]["input"] = json!(at);
+    });
+    let merged = add_clips(
+        &model,
+        &[ClipFile {
+            name: "walk",
+            bytes: &shared,
+        }],
+    )
+    .expect("merge");
+    assert_eq!(
+        merged.clips,
+        vec![ClipAdded::Added {
+            channels: 2,
+            skipped: 0
+        }]
+    );
+    let (before, _) = split(&model).expect("split");
+    let (after, _) = split(&merged.bytes).expect("split");
+    let grew = |key: &str| {
+        let len = |j: &Value| j[key].as_array().map_or(0, Vec::len);
+        len(&after) - len(&before)
+    };
+    // One shared time range and two outputs: three views, not four.
+    assert_eq!(grew("bufferViews"), 3);
+    assert_eq!(grew("accessors"), 3);
+    let samplers = &after["animations"][0]["samplers"];
+    assert_eq!(samplers[0]["input"], samplers[1]["input"]);
+}
